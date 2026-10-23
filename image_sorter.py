@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Image Sorter
 # Python 3.8+ / tkinter / Linux
-VERSION = "1.47.2"
+VERSION = "1.47.3"
 #
 # Struttura classi:
 #   DuplicateFinder     — ricerca doppioni (3 tab: SHA256, rapida, A vs B)
@@ -1290,6 +1290,77 @@ def gps_clip_set(lat, lon):
 
 def gps_clip_get():
     return _gps_clipboard[0]
+
+
+_gps_copied_win = [None]     # finestrella aperta, una sola alla volta
+
+
+def gps_show_copied(parent, lat, lon):
+    """Copia la posizione anche negli appunti di SISTEMA e la mostra in
+    una finestrella con il testo gia' selezionato.
+
+    gps_clip_set() da solo riempie solo gli appunti interni (per
+    "Incolla posizione GPS"): fuori dal programma Ctrl+V non trovava
+    nulla, e l'avviso sul canvas non si poteva selezionare. Qui il
+    valore sta in un campo di sola lettura: si puo' riselezionare anche
+    in parte e ricopiare con Ctrl+C. Gli appunti Tk restano validi
+    finche' Image Sorter e' aperto (o finche' un gestore di appunti del
+    sistema non li prende in carico)."""
+    gps_clip_set(lat, lon)
+    text = f"{float(lat):.6f}, {float(lon):.6f}"
+    try:
+        parent.clipboard_clear()
+        parent.clipboard_append(text)
+    except Exception:
+        pass
+    old = _gps_copied_win[0]
+    if old is not None:
+        try:
+            old.destroy()
+        except Exception:
+            pass
+    top = parent.winfo_toplevel()
+    win = tk.Toplevel(top)
+    _gps_copied_win[0] = win
+    win.withdraw()
+    win.title(_ui("Posizione GPS"))
+    win.configure(bg=BG_COLOR)
+    win.resizable(False, False)
+    win.transient(top)
+    tk.Label(win, text="Posizione copiata negli appunti",
+             font=("TkFixedFont", 9), bg=BG_COLOR, fg=MUTED_COLOR
+             ).pack(padx=16, pady=(12, 4))
+    var = tk.StringVar(value=text)
+    entry = tk.Entry(win, textvariable=var, state="readonly",
+                     font=("TkFixedFont", 12), width=len(text) + 2,
+                     justify="center", relief="flat",
+                     readonlybackground=PANEL_COLOR, fg=TEXT_COLOR,
+                     selectbackground=HIGHLIGHT, selectforeground=TEXT_COLOR,
+                     highlightthickness=1, highlightbackground=ACCENT_COLOR,
+                     highlightcolor=ACCENT_COLOR)
+    entry.pack(padx=16, pady=4, ipady=4)
+    tk.Button(win, text="Chiudi", font=("TkFixedFont", 9),
+              bg=ACCENT_COLOR, fg=TEXT_COLOR, relief="flat", padx=10,
+              activebackground=HIGHLIGHT,
+              command=win.destroy).pack(pady=(6, 12), ipady=4)
+
+    def _close(e=None):
+        win.destroy()
+        return "break"
+    win.bind("<Escape>", _close)
+    entry.bind("<Return>", _close)
+
+    win.update_idletasks()
+    pw, ph = win.winfo_reqwidth(), win.winfo_reqheight()
+    px = top.winfo_rootx() + (top.winfo_width() - pw) // 2
+    py = top.winfo_rooty() + (top.winfo_height() - ph) // 2
+    win.geometry(f"+{max(0, px)}+{max(0, py)}")
+    win.deiconify()
+    entry.select_range(0, "end")
+    entry.icursor("end")
+    entry.focus_force()
+    # niente grab_set(): finestra informativa, non deve bloccare il resto
+    return win
 
 
 # Riconosce le coordinate scritte nei formati che si ottengono copiando da
@@ -8898,9 +8969,7 @@ class FolderBrowser:
             self.sorter._show_toast("Nessuna posizione GPS in questo file.",
                                     color="#e74c3c", duration=2500)
             return
-        gps_clip_set(g[0], g[1])
-        self.sorter._show_toast(f"Posizione copiata: {g[0]:.5f}, {g[1]:.5f}",
-                                duration=2500)
+        gps_show_copied(self.win, g[0], g[1])
 
     def _gps_enter(self, paths):
         """Chiede le coordinate a mano (incollate da Maps) e le applica."""
@@ -26834,9 +26903,7 @@ class ImageSorter:
             self._show_toast("Nessuna posizione GPS in questo file.",
                              color="#e74c3c", duration=2500)
             return
-        gps_clip_set(g[0], g[1])
-        self._show_toast(f"Posizione copiata: {g[0]:.5f}, {g[1]:.5f}",
-                         duration=2500)
+        gps_show_copied(self.root, g[0], g[1])
 
     def _convert_to_jpg_confirm(self, filepath):
         """Chiede conferma prima di convertire: la conversione rimuove

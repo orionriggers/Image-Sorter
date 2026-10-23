@@ -1,5 +1,5 @@
 # timeline.py — Timeline, mappa GPS, scansione ricorsiva
-VERSION = "1.47.2"
+VERSION = "1.47.3"
 # Visualizzazione profonda: scansione ricorsiva, timeline per data/luogo, mappa GPS
 # Dipendenze: reverse_geocode, folium (pip install reverse-geocode folium)
 
@@ -2444,12 +2444,12 @@ class DeepBrowser:
             self._status("Nessuna posizione GPS in questo file.", "#e74c3c")
             return
         try:
-            from image_sorter import gps_clip_set
-            gps_clip_set(g[0], g[1])
+            from image_sorter import gps_show_copied
         except Exception:
             self._status("Funzione non disponibile in modalita' standalone.",
                          "#e74c3c")
             return
+        gps_show_copied(self.win, g[0], g[1])
         self._status(f"Posizione copiata: {g[0]:.5f}, {g[1]:.5f}", SUCCESS)
 
     def _gps_enter(self, items):

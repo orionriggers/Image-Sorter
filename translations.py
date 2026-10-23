@@ -1,5 +1,5 @@
 # translations.py — Testi e traduzioni IT/EN
-VERSION = "1.47.2"
+VERSION = "1.47.3"
 #
 # COME AGGIUNGERE UNA NUOVA LINGUA
 # 1. Aggiungi un blocco in LANG:  "xx": { "lang_name": "Nome", "app_name": "Image Sorter", ... }
@@ -556,6 +556,7 @@ _IT_EN = {
     "Copia posizione GPS": "Copy GPS location",
     "Incolla posizione GPS": "Paste GPS location",
     "Posizione GPS": "GPS location",
+    "Posizione copiata negli appunti": "Location copied to clipboard",
     "Posizione GPS assegnata": "GPS location assigned",
     "Ripristina posizione precedente": "Restore previous location",
     "Assegna posizione": "Assign location",
