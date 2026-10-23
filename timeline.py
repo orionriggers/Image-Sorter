@@ -1,5 +1,5 @@
 # timeline.py — Timeline, mappa GPS, scansione ricorsiva
-VERSION = "1.47.1"
+VERSION = "1.47.2"
 # Visualizzazione profonda: scansione ricorsiva, timeline per data/luogo, mappa GPS
 # Dipendenze: reverse_geocode, folium (pip install reverse-geocode folium)
 
@@ -424,7 +424,18 @@ def build_map(items, out_path=None, progress=None):
     lons = [i["gps"][1] for i in gps_items]
     center = (sum(lats)/len(lats), sum(lons)/len(lons))
 
-    m  = folium.Map(location=center, zoom_start=5)
+    # Sfondo: NON usare le tessere OpenStreetMap dirette (default di
+    # folium). La mappa si apre come file:// e da li' il browser non manda
+    # l'header Referer, che la tile usage policy di OSM rende obbligatorio:
+    # ogni tessera torna "403 Access blocked". CartoDB (dati OSM) ed Esri
+    # non lo richiedono.
+    m  = folium.Map(location=center, zoom_start=5, tiles=None)
+    folium.TileLayer("CartoDB Voyager", name="Mappa").add_to(m)
+    folium.TileLayer(
+        tiles=("https://server.arcgisonline.com/ArcGIS/rest/services/"
+               "World_Imagery/MapServer/tile/{z}/{y}/{x}"),
+        attr="Tiles &copy; Esri", name="Satellite", max_zoom=19,
+    ).add_to(m)
     mc = MarkerCluster(name="Foto").add_to(m)
 
     # Oltre il tetto si rinuncia alle anteprime: meglio una mappa leggera
