@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Image Sorter
 # Python 3.8+ / tkinter / Linux
-VERSION = "1.47.10"
+VERSION = "1.47.11"
 #
 # Struttura classi:
 #   DuplicateFinder     — ricerca doppioni (3 tab: SHA256, rapida, A vs B)
@@ -27459,7 +27459,21 @@ class ImageSorter:
         la rotazione e' finita (riuscita o meno). Serve a chi deve
         aggiornare qualcosa DOPO — per esempio la griglia di Naviga, che
         altrimenti dovrebbe ricaricarsi dopo un ritardo indovinato a caso.
+
+        Ritaglio aperto su questo file: lo chiude, ruota, e lo riapre
+        sull'immagine ruotata. Prima restava sull'immagine non ruotata e
+        un ritaglio salvato dopo (Invio, tasto preset) partiva da quella,
+        perdendo la rotazione.
         """
+        crop = getattr(self, "_crop_overlay", None)
+        if (crop and getattr(crop, "_active", False)
+                and crop.filepath == filepath):
+            crop._cleanup()
+            _prev_done = on_done
+            def on_done(fp, _prev=_prev_done):
+                if _prev:
+                    _prev(fp)
+                self._reopen_crop_when_loaded(time.time() + 3)
         def _do_rotate():
             try:
                 img = Image.open(filepath)

@@ -2523,6 +2523,11 @@ del ritaglio: col ritaglio aperto il file spariva ma a schermo restava.
 Ora, dopo la sua conferma, chiama _do_trash. Terzo caso della stessa
 famiglia (SALTA v1.47.8, Ctrl+Z v1.47.9): con ritaglio attivo ogni
 azione che cambia il file corrente deve passare dal ritaglio.
+v1.47.11: rotazione col ritaglio aperto (Deck RUOTA, tasti C/A, Deck
+fisico, menu, Naviga): _rotate_image chiude il ritaglio se e' sullo
+stesso file e lo riapre sull'immagine ruotata (on_done ->
+_reopen_crop_when_loaded). Prima il ritaglio teneva in memoria
+l'immagine NON ruotata: salvandolo dopo, la rotazione si perdeva.
 
 ===========================================================================
 COME RIPARTIRE IN UNA NUOVA SESSIONE
