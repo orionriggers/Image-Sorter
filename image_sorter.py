@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Image Sorter
 # Python 3.8+ / tkinter / Linux
-VERSION = "1.47.5"
+VERSION = "1.47.6"
 #
 # Struttura classi:
 #   DuplicateFinder     — ricerca doppioni (3 tab: SHA256, rapida, A vs B)
@@ -15510,7 +15510,8 @@ class KeypadPopup:
     Tastierino flottante, trascinabile, sempre in primo piano.
     Mostra sempre i primi 3 preset (come la sidebar principale).
     - Una colonna per ciascuno dei 3 preset
-    - Bottoni di attivazione (quale risponde alla tastiera) sotto le griglie
+    - Sopra ogni colonna: pallino (colonna attiva = risponde alla tastiera)
+      e tendina del preset, ricordata fra le sessioni
     - Tasto INDIETRO / SALTA / CANC in fondo
     """
     BTN_IPAD = 7
@@ -15545,7 +15546,7 @@ class KeypadPopup:
         w = self.win
         w.rowconfigure(0, weight=0)   # header preset selector
         w.rowconfigure(1, weight=1)   # griglie preset
-        w.rowconfigure(2, weight=0)   # bottoni attivazione
+        w.rowconfigure(2, weight=0)   # (vuota: era la riga ">> Nome")
         w.rowconfigure(3, weight=0)   # nav
 
         ncols = get_keypad_cols(self.sorter.config)
@@ -15566,32 +15567,78 @@ class KeypadPopup:
         self.win.geometry(f"+{px}+{py}")
         self.win.minsize(200, 340)
 
+    def _load_col_presets(self, ncols):
+        """Preset mostrato da ciascuna colonna: quello scelto con la
+        tendina (config "keypad_col_presets", ricordato fra le sessioni e
+        indipendente dal numero di colonne) se esiste ancora, altrimenti
+        l'ordine dei preset in Impostazioni come riempitivo. Rifatto a
+        ogni costruzione: un preset eliminato non lascia un nome orfano."""
+        preset_names = list(self.sorter.config["presets"].keys())
+        saved = self.sorter.config.get("keypad_col_presets") or []
+        out = []
+        for ci in range(ncols):
+            name = saved[ci] if ci < len(saved) else None
+            if name not in self.sorter.config["presets"]:
+                name = (preset_names[ci] if ci < len(preset_names) else
+                        (preset_names[0] if preset_names else ""))
+            out.append(name)
+        return out
+
     def _build_header(self):
-        """Una riga con un menu a tendina per colonna — assegna quale preset mostrare."""
+        """Una riga con un menu a tendina per colonna — assegna quale preset
+        mostrare — e un pallino che rende attiva la colonna (numeri da
+        tastiera e Deck fisico) senza spostare file. Il pallino sostituisce
+        la vecchia riga di bottoni ">> Nome" sotto le colonne, che
+        ripeteva il nome gia' scritto nella tendina."""
         w = self.win
         preset_names = list(self.sorter.config["presets"].keys())
         ncols = get_keypad_cols(self.sorter.config)
-        # Inizializza _col_presets se non esiste o se ncols è cambiato
-        if not hasattr(self, "_col_presets") or len(self._col_presets) != ncols:
-            self._col_presets = [preset_names[i] if i < len(preset_names) else
-                                  (preset_names[0] if preset_names else "")
-                                  for i in range(ncols)]
+        self._col_presets = self._load_col_presets(ncols)
         self._col_vars = []
+        self._hdr_widgets = {}   # {col_index: (pallino, tendina)}
         for ci in range(ncols):
+            hdr = tk.Frame(w, bg=BG_COLOR)
+            hdr.grid(row=0, column=ci, sticky="ew",
+                     padx=(4 if ci==0 else 2, 4 if ci==ncols-1 else 2),
+                     pady=(3,2))
+            hdr.columnconfigure(1, weight=1)
+            dot = tk.Button(hdr, text="\u25cf", width=2,
+                            font=("TkFixedFont", 9, "bold"),
+                            relief="flat", bd=0, highlightthickness=0,
+                            activebackground=HIGHLIGHT,
+                            activeforeground="white",
+                            command=lambda col=ci: (
+                                self._switch_preset(self._col_presets[col]),
+                                self._give_focus_back()))
+            dot.grid(row=0, column=0, sticky="ns", padx=(0, 2))
+            _tooltip(dot, _tooltip_tr(
+                "Rendi attiva questa colonna (tastiera e Deck fisico)"))
             var = tk.StringVar(value=self._col_presets[ci])
             self._col_vars.append(var)
-            om = tk.OptionMenu(w, var, *preset_names,
+            om = tk.OptionMenu(hdr, var, *preset_names,
                                command=lambda name, col=ci: self._assign_col_preset(col, name))
             om.config(font=("TkFixedFont", 8, "bold"),
-                      bg=ACCENT_COLOR, fg=HUD_CYAN,
                       activebackground=HIGHLIGHT, activeforeground="white",
                       highlightthickness=0, relief="flat", bd=0, padx=4)
             om["menu"].config(font=("TkFixedFont", 9),
                               bg=PANEL_COLOR, fg=TEXT_COLOR,
                               activebackground=HIGHLIGHT, activeforeground="white")
-            om.grid(row=0, column=ci, sticky="ew",
-                    padx=(4 if ci==0 else 2, 4 if ci==ncols-1 else 2),
-                    pady=(3,2), ipady=1)
+            om.grid(row=0, column=1, sticky="ew", ipady=1)
+            self._hdr_widgets[ci] = (dot, om)
+            self._paint_header(ci)
+
+    def _paint_header(self, ci):
+        """Colori di pallino e tendina della colonna `ci`: col colore del
+        preset se e' la colonna attiva, spenti altrimenti."""
+        dot, om = self._hdr_widgets[ci]
+        pname = self._col_presets[ci] if ci < len(self._col_presets) else None
+        if pname and pname == self.sorter.config["active_preset"]:
+            col = preset_color(self.sorter.config, pname, HIGHLIGHT)
+            dot.config(bg=col, fg="white")
+            om.config(bg=col, fg="white")
+        else:
+            dot.config(bg=ACCENT_COLOR, fg=MUTED_COLOR)
+            om.config(bg=ACCENT_COLOR, fg=HUD_CYAN)
 
     def _assign_col_preset(self, col, name):
         """Assegna il preset `name` alla colonna `col` del tastierino.
@@ -15600,6 +15647,13 @@ class KeypadPopup:
         if name not in self.sorter.config["presets"]:
             return
         self._col_presets[col] = name
+        # Ricordata fra le sessioni (vedi _load_col_presets)
+        saved = list(self.sorter.config.get("keypad_col_presets") or [])
+        while len(saved) <= col:
+            saved.append(self._col_presets[len(saved)]
+                         if len(saved) < len(self._col_presets) else "")
+        saved[col] = name
+        self.sorter.config["keypad_col_presets"] = saved
         # La colonna 0 comanda il deck fisico e il preset attivo
         if col == 0:
             sorter = self.sorter
@@ -15624,11 +15678,13 @@ class KeypadPopup:
                 sorter.sidebar_popup.refresh()
             if getattr(sorter, "_stream_deck", None):
                 sorter.root.after(50, sorter._stream_deck.refresh_all)
+        else:
+            save_config(self.sorter.config)
         # Ridisegna il tastierino
         self.refresh_labels()
 
     def _build_columns(self):
-        """Costruisce le colonne preset + bottoni attivazione + nav."""
+        """Costruisce le colonne preset + nav."""
         w            = self.win
         active       = self.sorter.config["active_preset"]
         preset_names = list(self.sorter.config["presets"].keys())
@@ -15637,7 +15693,6 @@ class KeypadPopup:
         self._col_wraps  = {}   # {col_index: (frame, pname)} — bordo attivo senza rebuild
         self._key_btns   = {}   # {(col_index, key): button} — testo/etichetta senza rebuild
         self._key_paths  = {}   # {(col_index, key): percorso destinazione}
-        self._act_btns   = {}   # {col_index: button} — bottone attivazione preset senza rebuild
 
         # Aggiorna sempre i pesi delle 3 colonne (ncols puo' cambiare da PresetSelector)
         for ci in range(3):
@@ -15742,38 +15797,6 @@ class KeypadPopup:
                                                 if has_dest else "")
                 ri += 1
 
-        # ---- Riga 2: bottoni attivazione preset ----
-        for ci in range(ncols):
-            # Usa il preset assegnato alla colonna (da _col_presets)
-            col_presets = getattr(self, "_col_presets", preset_names)
-            pname = col_presets[ci] if ci < len(col_presets) else (
-                    preset_names[ci] if ci < len(preset_names) else None)
-            if not pname:
-                continue
-            is_active = (pname == active)
-            short     = (pname[:18] + ".") if len(pname) > 18 else pname
-            act_btn = tk.Button(
-                w,
-                text=(">> " if is_active else "   ") + short,
-                font=("TkFixedFont", 8, "bold" if is_active else "normal"),
-                bg=(preset_color(self.sorter.config, pname, HIGHLIGHT)
-                    if is_active else ACCENT_COLOR),
-                fg="white", relief="flat", bd=0,
-                activebackground=HIGHLIGHT, activeforeground="white",
-                # Indice colonna, non nome preset: stesso difetto e
-                # stessa correzione di _key_pressed piu' sopra — senza
-                # questo, attivare il preset da questo bottone dopo aver
-                # cambiato colonna dal menu a tendina attivava ancora
-                # quello vecchio.
-                command=lambda col=ci: (self._switch_preset(self._col_presets[col]),
-                                         self._give_focus_back())
-            )
-            act_btn.grid(row=2, column=ci, sticky="ew",
-                   padx=(PAD_OUT if ci == 0 else PAD_IN,
-                         PAD_OUT if ci == ncols-1 else PAD_IN),
-                   pady=(PAD_IN, PAD_IN), ipady=6)
-            self._act_btns[ci] = act_btn
-
         # ---- Riga 3: navigazione, un bottone per colonna ----
         # Con tre colonne ci stanno INDIETRO / SALTA / CANC. Ogni colonna
         # in piu' libera spazio per un'altra azione sul file corrente,
@@ -15865,8 +15888,8 @@ class KeypadPopup:
         rinominato/eliminato, widget non più validi)."""
         wraps    = getattr(self, "_col_wraps", None)
         key_btns = getattr(self, "_key_btns", None)
-        act_btns = getattr(self, "_act_btns", None)
-        if not wraps or not key_btns or not act_btns:
+        hdrs     = getattr(self, "_hdr_widgets", None)
+        if not wraps or not key_btns or not hdrs:
             return False
         ncols = get_keypad_cols(self.sorter.config)
         if len(wraps) != ncols:
@@ -15889,18 +15912,14 @@ class KeypadPopup:
                 col_wrap.config(bg=border)
                 wraps[ci] = (col_wrap, pname)
 
-                act_btn = act_btns.get(ci)
-                if act_btn is None or not act_btn.winfo_exists():
+                dot, om = hdrs.get(ci, (None, None))
+                if dot is None or not dot.winfo_exists():
                     return False
+                if ci < len(self._col_vars) and self._col_vars[ci].get() != pname:
+                    self._col_vars[ci].set(pname or "")
+                self._paint_header(ci)
                 if not pname:
-                    act_btn.config(text="", bg=ACCENT_COLOR)
                     continue
-                short = (pname[:18] + ".") if len(pname) > 18 else pname
-                act_btn.config(
-                    text=(">> " if is_active else "   ") + short,
-                    font=("TkFixedFont", 8, "bold" if is_active else "normal"),
-                    bg=(preset_color(self.sorter.config, pname, HIGHLIGHT)
-                        if is_active else ACCENT_COLOR))
 
                 slots = self.sorter.config["presets"][pname]
                 for k in KEYS:
@@ -15961,7 +15980,7 @@ class KeypadPopup:
         w = self.win
         w.rowconfigure(0, weight=0)   # header preset
         w.rowconfigure(1, weight=1)   # griglie
-        w.rowconfigure(2, weight=0)   # attivazione
+        w.rowconfigure(2, weight=0)   # (vuota: era la riga ">> Nome")
         w.rowconfigure(3, weight=0)   # nav
         for ci in range(4):  # 3 col + 1 per frecce header
             w.columnconfigure(ci, weight=1 if ci < ncols else 0)
@@ -19040,6 +19059,10 @@ class SettingsDialog:
         self.config["presets"][new] = self.config["presets"].pop(old)
         if self.config.get("active_preset") == old:
             self.config["active_preset"] = new
+        # Colonne del Deck che mostravano il preset (vedi _load_col_presets)
+        self.config["keypad_col_presets"] = [
+            new if n == old else n
+            for n in self.config.get("keypad_col_presets") or []]
         save_config(self.config)
         self._refresh_list(select_name=new)
 

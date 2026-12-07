@@ -2468,6 +2468,19 @@ del ritaglio (Toplevel separata, i bind della root non la raggiungono):
 dopo un click sulla barra i numeri non facevano nulla. Il blocco "sidebar
 nascosta senza Deck/pad" resta in _move_to e vale anche da li'.
 
+v1.47.6 (image_sorter; translations 1.47.5): finestra Deck (KeypadPopup).
+- Il preset scelto con la tendina di ogni colonna e' ricordato fra le
+  sessioni: config "keypad_col_presets" (lista per indice di colonna,
+  indipendente da keypad_cols). _load_col_presets() la rilegge a OGNI
+  costruzione dell'intestazione; l'ordine dei preset in Impostazioni
+  serve solo da riempitivo (colonna mai scelta o preset eliminato).
+  Rinomina preset (SettingsDialog._rename_preset) aggiorna anche la lista.
+- Tolta la riga di bottoni ">> Nome" sotto le colonne (ripeteva il nome
+  della tendina). Al suo posto un pallino a sinistra di ogni tendina:
+  click = colonna attiva (tastiera + Deck fisico) senza spostare file;
+  pallino e tendina della colonna attiva col colore del preset
+  (_paint_header, usato anche da _soft_refresh_columns via _hdr_widgets).
+
 ===========================================================================
 COME RIPARTIRE IN UNA NUOVA SESSIONE
 ===========================================================================
