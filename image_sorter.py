@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Image Sorter
 # Python 3.8+ / tkinter / Linux
-VERSION = "1.47.9"
+VERSION = "1.47.10"
 #
 # Struttura classi:
 #   DuplicateFinder     — ricerca doppioni (3 tab: SHA256, rapida, A vs B)
@@ -16157,23 +16157,11 @@ class KeypadPopup:
                 yes_label="Cestina", no_label="Annulla",
                 parent=self.win):
             return
-        dest = move_to_transit(filepath, self.sorter.config)
-        if not dest:
-            self.sorter._hud_yesno("Errore",
-                "Impossibile spostare nella cartella di transito.",
-                yes_label="OK", no_label="", parent=self.win)
-            return
-        self.sorter.history.append(("trashed_transit", filepath, dest))
-        if len(self.sorter.history) > 30:
-            self.sorter.history.pop(0)
-        append_history({"action": "trashed_transit", "files": [filepath],
-                        "dest": dest, "note": "cestino temporaneo"})
-        play_sound("trash")
-        if self.sorter.current_index < len(self.sorter.images):
-            self.sorter.images.pop(self.sorter.current_index)
-        elif self.sorter.skipped:
-            self.sorter.skipped.pop(0)
-        self.sorter._show_image()
+        # Stessa cestinazione del tasto CANC: prima qui ce n'era una copia
+        # che non sapeva del ritaglio — col ritaglio aperto il file veniva
+        # cestinato ma a schermo restava l'immagine vecchia (segnalato da
+        # Carlo). _do_trash passa il ritaglio al file seguente.
+        self.sorter._do_trash(filepath)
 
     def _check_dest_availability(self):
         """Chiede la verifica dei percorsi e ridipinge quando torna.

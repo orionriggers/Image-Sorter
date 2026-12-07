@@ -2517,6 +2517,12 @@ v1.47.9: Ctrl+Z e ritaglio.
   ritaglio sul file ripristinato quando l'immagine e' caricata. Stesso
   difetto di fondo di v1.47.8: col ritaglio attivo _show_image ridisegna
   solo il riquadro.
+v1.47.10: CANC del Deck a schermo (KeypadPopup._delete_current) aveva
+una COPIA della cestinazione di ImageSorter._do_trash, senza la gestione
+del ritaglio: col ritaglio aperto il file spariva ma a schermo restava.
+Ora, dopo la sua conferma, chiama _do_trash. Terzo caso della stessa
+famiglia (SALTA v1.47.8, Ctrl+Z v1.47.9): con ritaglio attivo ogni
+azione che cambia il file corrente deve passare dal ritaglio.
 
 ===========================================================================
 COME RIPARTIRE IN UNA NUOVA SESSIONE
