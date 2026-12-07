@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Image Sorter
 # Python 3.8+ / tkinter / Linux
-VERSION = "1.47.6"
+VERSION = "1.47.7"
 #
 # Struttura classi:
 #   DuplicateFinder     — ricerca doppioni (3 tab: SHA256, rapida, A vs B)
@@ -922,10 +922,13 @@ _SOUND_MOVE   = None   # breve bip acuto: file spostato
 _SOUND_DONE   = None   # accordo conclusivo: scansione completata
 _SOUND_UNDO   = None   # due note discendenti: operazione annullata
 _SOUND_TRASH  = None   # tonfo grave: file cestinato (transito)
+_SOUND_CROP   = None   # due note acute ascendenti: ritaglio salvato
+_SOUND_CROP_MOVE = None  # ritaglio + bip spostamento: tasto preset a ritaglio aperto
 _SOUND_READY  = False
 
 def _init_sounds():
     global _SOUND_MOVE, _SOUND_DONE, _SOUND_UNDO, _SOUND_TRASH, _SOUND_READY
+    global _SOUND_CROP, _SOUND_CROP_MOVE
     if _SOUND_READY:
         return
     try:
@@ -939,17 +942,30 @@ def _init_sounds():
         # nettamente diverso sia dal bip acuto dello spostamento sia dalla
         # melodia discendente dell'annulla
         _SOUND_TRASH = _make_wav(220, 0.14, volume=0.4, fade=0.03)
+        # Suono ritaglio: due note acute ascendenti (Re6-Sol6), "zip" —
+        # diverso dal bip singolo dello spostamento e dall'annulla
+        # discendente
+        _SOUND_CROP  = _make_sequence_wav([(1175, 0.04), (1568, 0.06)],
+                                          volume=0.3)
+        # Ritaglia + sposta: ritaglio, pausa, bip spostamento in un unico
+        # file (freq 0 = silenzio) — due play_sound di fila partirebbero
+        # sovrapposti in due processi aplay
+        _SOUND_CROP_MOVE = _make_sequence_wav(
+            [(1175, 0.04), (1568, 0.06), (0, 0.05), (880, 0.08)], volume=0.3)
         _SOUND_READY = True
     except Exception:
         pass
 
 
 def play_sound(sound_type="move"):
-    """Riproduce un suono in background. sound_type: 'move', 'done', 'undo' o 'trash'."""
+    """Riproduce un suono in background. sound_type: 'move', 'done', 'undo',
+    'trash', 'crop' o 'crop_move'."""
     if not _SOUND_READY:
         _init_sounds()
     data = {"move": _SOUND_MOVE, "done": _SOUND_DONE,
-            "undo": _SOUND_UNDO, "trash": _SOUND_TRASH}.get(sound_type, _SOUND_MOVE)
+            "undo": _SOUND_UNDO, "trash": _SOUND_TRASH,
+            "crop": _SOUND_CROP, "crop_move": _SOUND_CROP_MOVE
+            }.get(sound_type, _SOUND_MOVE)
     if not data:
         return
     def _play():
@@ -15575,13 +15591,20 @@ class KeypadPopup:
         ogni costruzione: un preset eliminato non lascia un nome orfano."""
         preset_names = list(self.sorter.config["presets"].keys())
         saved = self.sorter.config.get("keypad_col_presets") or []
+        # Prima i nomi salvati ancora validi e non ripetuti, poi i buchi
+        # col primo preset non ancora mostrato (niente doppioni, salvo che
+        # i preset siano meno delle colonne): cosi' un doppione non ruba
+        # il preset salvato di una colonna successiva.
         out = []
         for ci in range(ncols):
             name = saved[ci] if ci < len(saved) else None
-            if name not in self.sorter.config["presets"]:
-                name = (preset_names[ci] if ci < len(preset_names) else
-                        (preset_names[0] if preset_names else ""))
-            out.append(name)
+            ok = name in self.sorter.config["presets"] and name not in out
+            out.append(name if ok else None)
+        for ci in range(ncols):
+            if out[ci] is None:
+                liberi = [p for p in preset_names if p not in out]
+                out[ci] = (liberi[0] if liberi else
+                           (preset_names[0] if preset_names else ""))
         return out
 
     def _build_header(self):
@@ -15607,12 +15630,16 @@ class KeypadPopup:
                             relief="flat", bd=0, highlightthickness=0,
                             activebackground=HIGHLIGHT,
                             activeforeground="white",
-                            command=lambda col=ci: (
-                                self._switch_preset(self._col_presets[col]),
-                                self._give_focus_back()))
+                            cursor="hand2",
+                            command=lambda col=ci: self._col_dot_click(col))
             dot.grid(row=0, column=0, sticky="ns", padx=(0, 2))
-            _tooltip(dot, _tooltip_tr(
-                "Rendi attiva questa colonna (tastiera e Deck fisico)"))
+            dot.bind("<ButtonPress-1>",
+                     lambda e, c=ci: self._col_drag_start(e, c))
+            dot.bind("<B1-Motion>", self._col_drag_motion)
+            dot.bind("<ButtonRelease-1>", self._col_drag_release)
+            _tooltip(dot,
+                     _tooltip_tr("Click: colonna attiva (tastiera e Deck fisico)")
+                     + "  |  " + _tooltip_tr("Trascina: sposta la colonna"))
             var = tk.StringVar(value=self._col_presets[ci])
             self._col_vars.append(var)
             om = tk.OptionMenu(hdr, var, *preset_names,
@@ -15642,46 +15669,152 @@ class KeypadPopup:
 
     def _assign_col_preset(self, col, name):
         """Assegna il preset `name` alla colonna `col` del tastierino.
+        Se `name` e' gia' aperto in un'altra colonna, le due colonne si
+        scambiano i preset: niente doppioni (richiesta di Carlo).
         La colonna 0 (prima) determina anche il preset del deck fisico.
         """
         if name not in self.sorter.config["presets"]:
             return
+        if name in self._col_presets and self._col_presets.index(name) != col:
+            self._swap_cols(col, self._col_presets.index(name))
+            return
         self._col_presets[col] = name
-        # Ricordata fra le sessioni (vedi _load_col_presets)
-        saved = list(self.sorter.config.get("keypad_col_presets") or [])
-        while len(saved) <= col:
-            saved.append(self._col_presets[len(saved)]
-                         if len(saved) < len(self._col_presets) else "")
-        saved[col] = name
-        self.sorter.config["keypad_col_presets"] = saved
-        # La colonna 0 comanda il deck fisico e il preset attivo
+        self._save_col_presets()
         if col == 0:
-            sorter = self.sorter
-            sorter.config["active_preset"] = name
-            save_config(sorter.config)
-            sorter.labels = sorter.config["presets"][name]
-            _mkdir_errors = []
-            for k in KEYS:
-                try:
-                    os.makedirs(sorter._dest_path(k), exist_ok=True)
-                except OSError as ex:
-                    _mkdir_errors.append(str(ex))
-            if _mkdir_errors:
-                sorter._show_toast(
-                    f"Permesso negato su {len(_mkdir_errors)} cartelle del preset",
-                    color="#e74c3c", duration=3000)
-            sorter._update_preset_label()
-            mode = get_sidebar_mode(sorter.config)
-            if mode == "inline":
-                sorter._build_sidebar()
-            elif mode == "popup" and sorter.sidebar_popup:
-                sorter.sidebar_popup.refresh()
-            if getattr(sorter, "_stream_deck", None):
-                sorter.root.after(50, sorter._stream_deck.refresh_all)
-        else:
-            save_config(self.sorter.config)
-        # Ridisegna il tastierino
+            self._apply_col0_active()
         self.refresh_labels()
+
+    def _swap_cols(self, a, b):
+        """Scambia i preset delle colonne a e b (tendina su un preset gia'
+        aperto, o trascinamento del pallino), li salva e ridisegna."""
+        n = len(self._col_presets)
+        if a == b or not (0 <= a < n and 0 <= b < n):
+            return
+        cp = self._col_presets
+        cp[a], cp[b] = cp[b], cp[a]
+        self._save_col_presets()
+        if 0 in (a, b):
+            self._apply_col0_active()
+        self.refresh_labels()
+
+    def _save_col_presets(self):
+        """Scrive le colonne visibili in config "keypad_col_presets"
+        (ricordata fra le sessioni, vedi _load_col_presets), lasciando
+        com'e' la parte oltre il numero di colonne mostrate."""
+        saved = list(self.sorter.config.get("keypad_col_presets") or [])
+        for ci, name in enumerate(self._col_presets):
+            if ci < len(saved):
+                saved[ci] = name
+            else:
+                saved.append(name)
+        self.sorter.config["keypad_col_presets"] = saved
+        save_config(self.sorter.config)
+
+    def _apply_col0_active(self):
+        """La colonna 0 comanda il deck fisico e il preset attivo."""
+        sorter = self.sorter
+        name = self._col_presets[0]
+        sorter.config["active_preset"] = name
+        save_config(sorter.config)
+        sorter.labels = sorter.config["presets"][name]
+        _mkdir_errors = []
+        for k in KEYS:
+            try:
+                os.makedirs(sorter._dest_path(k), exist_ok=True)
+            except OSError as ex:
+                _mkdir_errors.append(str(ex))
+        if _mkdir_errors:
+            sorter._show_toast(
+                f"Permesso negato su {len(_mkdir_errors)} cartelle del preset",
+                color="#e74c3c", duration=3000)
+        sorter._update_preset_label()
+        mode = get_sidebar_mode(sorter.config)
+        if mode == "inline":
+            sorter._build_sidebar()
+        elif mode == "popup" and sorter.sidebar_popup:
+            sorter.sidebar_popup.refresh()
+        if getattr(sorter, "_stream_deck", None):
+            sorter.root.after(50, sorter._stream_deck.refresh_all)
+
+    # --- trascinamento colonne (maniglia = pallino dell'intestazione) ---
+    def _col_drag_start(self, event, ci):
+        """Come _slot_drag_start: sotto soglia resta un click (= colonna
+        attiva), oltre parte il trascinamento della colonna."""
+        self._col_drag = {"x0": event.x_root, "y0": event.y_root,
+                          "from": ci, "attivo": False,
+                          "ghost": None, "sopra": None}
+        self._col_drag_done = False
+
+    def _col_drag_motion(self, event):
+        st = getattr(self, "_col_drag", None)
+        if not st:
+            return
+        if not st["attivo"]:
+            if (abs(event.x_root - st["x0"]) < self.DRAG_THRESHOLD
+                    and abs(event.y_root - st["y0"]) < self.DRAG_THRESHOLD):
+                return
+            st["attivo"] = True
+            try:
+                g = tk.Toplevel(self.win)
+                g.wm_overrideredirect(True)
+                g.attributes("-topmost", True)
+                tk.Label(g, text=tk_safe(f"  {self._col_presets[st['from']]}  "),
+                         font=("TkFixedFont", 9, "bold"),
+                         bg=HUD_CYAN, fg="#001018", bd=0).pack()
+                st["ghost"] = g
+            except Exception:
+                st["ghost"] = None
+        self._slot_move_ghost(st, event.x_root, event.y_root)
+        dest = self._col_target_at(event.x_root, event.y_root)
+        if dest != st["sopra"]:
+            self._soft_refresh_columns()     # toglie l'evidenziazione vecchia
+            wrap = getattr(self, "_col_wraps", {}).get(dest, (None,))[0]
+            if dest is not None and dest != st["from"] and wrap is not None:
+                wrap.config(bg=HUD_CYAN)
+            st["sopra"] = dest
+
+    def _col_drag_release(self, event):
+        st = getattr(self, "_col_drag", None)
+        self._col_drag = None
+        if not st:
+            return
+        self._slot_clear_ghost(st)
+        if not st["attivo"]:
+            return          # era un click: lascia partire il command
+        # Il command del pallino parte comunque al rilascio: lo blocca
+        # questo contrassegno (vedi _col_dot_click).
+        self._col_drag_done = True
+        dest = self._col_target_at(event.x_root, event.y_root)
+        if dest is not None and dest != st["from"]:
+            self._swap_cols(st["from"], dest)
+        else:
+            self._soft_refresh_columns()
+
+    def _col_target_at(self, xr, yr):
+        """Indice della colonna (griglia o intestazione) sotto il puntatore."""
+        try:
+            w = self.win.winfo_containing(xr, yr)
+        except Exception:
+            w = None
+        cols = {}
+        for ci, (wrap, _p) in getattr(self, "_col_wraps", {}).items():
+            cols[str(wrap)] = ci
+        for ci, (dot, _om) in getattr(self, "_hdr_widgets", {}).items():
+            cols[str(dot.master)] = ci
+        while w is not None:
+            if str(w) in cols:
+                return cols[str(w)]
+            w = w.master
+        return None
+
+    def _col_dot_click(self, col):
+        """Click sul pallino: colonna attiva (tastiera e Deck fisico)
+        senza spostare file — ignorato se era la fine di un trascinamento."""
+        if getattr(self, "_col_drag_done", False):
+            self._col_drag_done = False
+            return
+        self._switch_preset(self._col_presets[col])
+        self._give_focus_back()
 
     def _build_columns(self):
         """Costruisce le colonne preset + nav."""
@@ -18015,6 +18148,7 @@ class CropOverlay:
         """Salva il crop su dest e gestisce la storia e l'avanzamento."""
         try:
             self._write_crop(cropped, dest)
+            play_sound("crop")
             if open_next:
                 # Avanza alla prossima immagine ritagliabile (salta video,
                 # PDF e file danneggiati) restando nel ritaglio, con la
@@ -25281,7 +25415,8 @@ class ImageSorter:
         if not (crop_ov and getattr(crop_ov, "_active", False)
                 and crop_ov.filepath == filepath):
             crop_ov = None
-        if crop_ov and crop and not crop_ov.save_in_place():
+        cropped_now = bool(crop_ov and crop)
+        if cropped_now and not crop_ov.save_in_place():
             return
         dest_path = os.path.join(dest_dir, os.path.basename(filepath))
         if os.path.exists(dest_path):
@@ -25299,7 +25434,7 @@ class ImageSorter:
         # e i tag si perdono per strada?").
         if _METADATA_STORE_AVAILABLE:
             metadata_store.rename_path(filepath, dest_path)
-        play_sound("move")
+        play_sound("crop_move" if cropped_now else "move")
         self.history.append(("moved", filepath, dest_path, key))
         if len(self.history) > 30:
             self.history.pop(0)

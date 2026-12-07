@@ -2481,6 +2481,21 @@ v1.47.6 (image_sorter; translations 1.47.5): finestra Deck (KeypadPopup).
   pallino e tendina della colonna attiva col colore del preset
   (_paint_header, usato anche da _soft_refresh_columns via _hdr_widgets).
 
+v1.47.7 (image_sorter; translations 1.47.6):
+- Deck senza doppioni: tendina su un preset gia' aperto in un'altra
+  colonna = le due colonne si scambiano (_swap_cols, che riapplica la
+  regola "colonna 0 = preset attivo" via _apply_col0_active).
+  _load_col_presets in due passaggi: prima i nomi salvati validi e non
+  ripetuti, poi i buchi col primo preset libero (un doppione non ruba il
+  preset salvato di una colonna successiva).
+- Colonne trascinabili: maniglia = pallino (sotto DRAG_THRESHOLD resta il
+  click = colonna attiva; dopo un trascinamento il command e' bloccato da
+  _col_drag_done, azzerato a ogni pressione come _slot_drag_done).
+- Suoni: "crop" (Re6-Sol6 ascendenti) su ogni salvataggio da _save_crop;
+  "crop_move" = ritaglio + pausa + bip spostamento in UN solo wav (due
+  play_sound di fila partirebbero sovrapposti in due aplay), usato da
+  _move_to quando ha appena fatto save_in_place(). Shift = "move".
+
 ===========================================================================
 COME RIPARTIRE IN UNA NUOVA SESSIONE
 ===========================================================================
