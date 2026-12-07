@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Image Sorter
 # Python 3.8+ / tkinter / Linux
-VERSION = "1.47.8"
+VERSION = "1.47.9"
 #
 # Struttura classi:
 #   DuplicateFinder     — ricerca doppioni (3 tab: SHA256, rapida, A vs B)
@@ -25435,7 +25435,13 @@ class ImageSorter:
         if _METADATA_STORE_AVAILABLE:
             metadata_store.rename_path(filepath, dest_path)
         play_sound("crop_move" if cropped_now else "move")
-        self.history.append(("moved", filepath, dest_path, key))
+        if (cropped_now and self.history and self.history[-1][0] == "cropped"
+                and self.history[-1][1] == filepath):
+            # Ritaglia+sposta = un solo passo di Ctrl+Z (vedi _undo_last)
+            backup = self.history.pop()[2]
+            self.history.append(("crop_moved", filepath, dest_path, key, backup))
+        else:
+            self.history.append(("moved", filepath, dest_path, key))
         if len(self.history) > 30:
             self.history.pop(0)
         append_history({"action": "moved", "files": [filepath],
@@ -25528,10 +25534,37 @@ class ImageSorter:
         self._show_image()
 
     def _undo_last(self):
-        """Ctrl+Freccia sinistra: annulla ultimo spostamento/azione."""
+        """Ctrl+Freccia sinistra: annulla ultimo spostamento/azione.
+
+        Col ritaglio aperto: lo chiude, annulla, mostra subito il file
+        ripristinato e riapre il ritaglio su di esso. Prima _show_image()
+        col ritaglio attivo ridisegnava solo il riquadro, e l'originale
+        ripristinato non compariva (segnalato da Carlo)."""
         self._cancel_delete_pending()
         if not self.history:
             return
+        crop = getattr(self, "_crop_overlay", None)
+        reopen = bool(crop and getattr(crop, "_active", False))
+        if reopen:
+            crop._cleanup()
+        self._undo_last_action()
+        if reopen:
+            self._reopen_crop_when_loaded(time.time() + 3)
+
+    def _reopen_crop_when_loaded(self, deadline):
+        """Riapre il ritaglio sul file corrente appena l'immagine e' a
+        schermo (_show_image carica in un thread)."""
+        if getattr(self, "_loading_filepath", None) and time.time() < deadline:
+            self.root.after(50, lambda: self._reopen_crop_when_loaded(deadline))
+            return
+        fp = self._current_file()
+        crop = getattr(self, "_crop_overlay", None)
+        if (fp and os.path.isfile(fp) and not is_video(fp) and not is_pdf(fp)
+                and not (crop and getattr(crop, "_active", False))):
+            self._open_crop(fp)
+
+    def _undo_last_action(self):
+        """Corpo di _undo_last: annulla l'ultima azione della storia."""
         current = self._current_file()
 
         # Per crop/resize: cerca nella history la modifica di QUESTO file
@@ -25594,6 +25627,31 @@ class ImageSorter:
                 idx = self._find_insert_index(orig)
                 self.images.insert(idx, orig)
                 self.current_index = idx
+        elif action[0] == "crop_moved":
+            # Tasto preset a ritaglio aperto: riporta il file E ripristina
+            # l'originale non ritagliato, in un solo passo.
+            _, orig, dest, key, backup = action
+            if os.path.isfile(dest):
+                shutil.move(dest, orig)
+                if _METADATA_STORE_AVAILABLE:
+                    metadata_store.rename_path(dest, orig)
+                if os.path.isfile(backup):
+                    try:
+                        shutil.copy2(backup, orig)
+                        os.remove(backup)
+                    except Exception:
+                        pass
+                for k in [k for k in _thumb_cache if k[0] == orig]:
+                    del _thumb_cache[k]
+                self._notify_browser_file_changed(orig)
+                self._loading_filepath = None
+                play_sound("undo")
+                self.moved_count -= 1
+                idx = self._find_insert_index(orig)
+                self.images.insert(idx, orig)
+                self.current_index = idx
+                self._show_toast("Ritaglio e spostamento annullati",
+                                 color=WARNING, duration=1200)
         elif action[0] == "moved_browser":
             _, orig, dest = action
             if os.path.isfile(dest):
@@ -25677,6 +25735,12 @@ class ImageSorter:
         elif action[0] in ("cropped", "resized"):
             _, filepath, backup = action
             _was_crop = action[0] == "cropped"
+            if self._current_file() != filepath and filepath in self.images:
+                # Ritaglio dell'immagine precedente ("Ritaglia prossimo" /
+                # "Ritaglia e avanza" sono gia' passati alla successiva):
+                # si torna su quella e la si ripristina, invece di
+                # rispondere "nessun crop su questo file".
+                self.current_index = self.images.index(filepath)
             if self._current_file() != filepath:
                 self.history.append(action)
                 self._show_toast(

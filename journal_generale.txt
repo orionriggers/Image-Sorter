@@ -2504,6 +2504,19 @@ ogni chiamante (Deck a schermo, Deck fisico, rotella); il Deck fisico
 aveva gia' una correzione locale (_deck_active_crop), ora ridondante.
 INSEGNAMENTO: una correzione fatta su UN chiamante (deck fisico) va
 portata nel punto comune, o gli altri chiamanti restano rotti.
+v1.47.9: Ctrl+Z e ritaglio.
+- Dopo "Ritaglia prossimo"/"Ritaglia e avanza" si e' gia' sulla
+  successiva: Ctrl+Z rispondeva "Nessun crop da annullare su questo
+  file". Ora torna sull'immagine ritagliata (se e' nella lista) e la
+  ripristina.
+- Ritaglia+sposta (tasto preset a ritaglio aperto) = una sola voce di
+  storia "crop_moved" (orig, dest, key, backup): un Ctrl+Z riporta il
+  file e ripristina l'originale insieme.
+- _undo_last col ritaglio aperto: _cleanup() prima, annullamento
+  (_undo_last_action, ex corpo), poi _reopen_crop_when_loaded riapre il
+  ritaglio sul file ripristinato quando l'immagine e' caricata. Stesso
+  difetto di fondo di v1.47.8: col ritaglio attivo _show_image ridisegna
+  solo il riquadro.
 
 ===========================================================================
 COME RIPARTIRE IN UNA NUOVA SESSIONE
