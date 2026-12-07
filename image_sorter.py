@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Image Sorter
 # Python 3.8+ / tkinter / Linux
-VERSION = "1.47.7"
+VERSION = "1.47.8"
 #
 # Struttura classi:
 #   DuplicateFinder     — ricerca doppioni (3 tab: SHA256, rapida, A vs B)
@@ -25516,6 +25516,8 @@ class ImageSorter:
     def _skip(self):
         """Avanza alla prossima immagine. Se siamo all'ultima, torna alla prima (loop)."""
         self._cancel_delete_pending()
+        if self._crop_nav(1):
+            return
         if not self.images:
             return
         self._view_pos += 1
@@ -25743,11 +25745,28 @@ class ImageSorter:
     def _go_back(self):
         """Freccia sinistra: naviga indietro (senza annullare)."""
         self._cancel_delete_pending()
+        if self._crop_nav(-1):
+            return
         if self.current_index > 0:
             self.current_index -= 1
         elif self.images:
             self.current_index = len(self.images) - 1
         self._show_image()
+
+    def _crop_nav(self, direction):
+        """Ritaglio aperto: avanti/indietro passa dal ritaglio stesso
+        ("Successiva", come le frecce), che porta con se' la selezione.
+        Senza, SALTA/INDIETRO del Deck (e Deck fisico, rotella) cambiavano
+        il file corrente ma _show_image ridisegnava solo il ritaglio:
+        restava sull'immagine vecchia, e un tasto preset subito dopo
+        spostava la successiva non ritagliata (segnalato da Carlo).
+        CropOverlay._skip_image si disattiva prima di richiamare
+        _skip/_go_back, quindi qui non si rientra. True = gestito."""
+        crop = getattr(self, "_crop_overlay", None)
+        if crop and getattr(crop, "_active", False):
+            crop._skip_image(direction)
+            return True
+        return False
 
     def _find_insert_index(self, filepath):
         for i, f in enumerate(self.images):

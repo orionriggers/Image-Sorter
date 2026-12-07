@@ -2495,6 +2495,15 @@ v1.47.7 (image_sorter; translations 1.47.6):
   "crop_move" = ritaglio + pausa + bip spostamento in UN solo wav (due
   play_sound di fila partirebbero sovrapposti in due aplay), usato da
   _move_to quando ha appena fatto save_in_place(). Shift = "move".
+v1.47.8: SALTA/INDIETRO del Deck a schermo col ritaglio aperto non
+funzionavano: _skip()/_go_back() cambiavano l'indice ma _show_image()
+ridisegna solo il crop (resta sull'immagine vecchia, e un tasto preset
+dopo spostava la successiva NON ritagliata). Ora _skip/_go_back passano
+da _crop_nav(): ritaglio attivo = CropOverlay._skip_image(+-1). Copre
+ogni chiamante (Deck a schermo, Deck fisico, rotella); il Deck fisico
+aveva gia' una correzione locale (_deck_active_crop), ora ridondante.
+INSEGNAMENTO: una correzione fatta su UN chiamante (deck fisico) va
+portata nel punto comune, o gli altri chiamanti restano rotti.
 
 ===========================================================================
 COME RIPARTIRE IN UNA NUOVA SESSIONE
