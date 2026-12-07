@@ -2442,6 +2442,28 @@ Timeline: menu Vista con etichetta "Grid" in inglese (valore interno
 invariato). Bottone btn_browse in inglese: "Browser" (prima "Browse").
 Ortografia inglese dell'interfaccia: americana, come il manuale.
 
+v1.47.4 (image_sorter, translations): tasto preset a ritaglio aperto.
+Prima "Ritaglia e avanza"/"Ritaglia prossimo" passavano subito alla
+successiva e non si poteva mandare l'immagine ritagliata a un preset;
+premendo un preset col ritaglio aperto si spostava l'originale NON
+ritagliato e il ritaglio restava appeso al file sparito. Ora, in
+_move_to (punto unico di tasti 1-9/0, tastierino, barra laterale,
+colonne, Deck): tasto preset = CropOverlay.save_in_place() (backup +
+storia "cropped") poi spostamento, e il ritaglio prosegue sulla
+successiva via _after_file_removed (ex _after_trash, usato anche da
+_do_trash). Shift+tasto preset = sposta senza ritagliare. Ctrl+Z: prima
+annulla lo spostamento, poi il ritaglio. Deck: niente modificatore,
+sempre ritaglia+sposta. _save_crop diviso: _cropped_image (validazione
+selezione), _write_crop (scrittura+backup+storia), _save_crop
+(navigazione).
+INSEGNAMENTO: Shift+cifra NON si intercetta con <Shift-KeyPress-1>: il
+keysym dipende dal layout (italiano: Shift+1 = "exclam", Shift+3 =
+"sterling"; tastierino con Shift = "KP_End"...). Usare un unico
+<Shift-KeyPress> e leggere e.keycode (SHIFT_PRESET_KEYCODES, X11 evdev:
+riga numeri 10-19, tastierino 79-90). Per i click su tk.Button (il
+command non riceve l'evento), stato di Shift tenuto con bind_all su
+KeyPress/KeyRelease-Shift_L/R (self._shift_down), azzerato su FocusOut.
+
 ===========================================================================
 COME RIPARTIRE IN UNA NUOVA SESSIONE
 ===========================================================================

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Image Sorter
 # Python 3.8+ / tkinter / Linux
-VERSION = "1.47.3"
+VERSION = "1.47.4"
 #
 # Struttura classi:
 #   DuplicateFinder     — ricerca doppioni (3 tab: SHA256, rapida, A vs B)
@@ -2024,6 +2024,15 @@ def send_to_trash(filepath):
         return False
 
 KEYS             = ["7", "8", "9", "4", "5", "6", "1", "2", "3", "0"]
+# Keycode X11 (evdev) dei tasti preset, indipendenti dal layout: servono
+# per Shift+tasto (= sposta senza ritagliare), dove il keysym cambia con
+# la tastiera (Shift+1 = "exclam" in italiano). Riga numeri + tastierino.
+SHIFT_PRESET_KEYCODES = {
+    10: "1", 11: "2", 12: "3", 13: "4", 14: "5",
+    15: "6", 16: "7", 17: "8", 18: "9", 19: "0",
+    87: "1", 88: "2", 89: "3", 83: "4", 84: "5",
+    85: "6", 79: "7", 80: "8", 81: "9", 90: "0",
+}
 # Formati da cui i metadati EXIF si possono LEGGERE (via Pillow) e quelli
 # su cui si possono RISCRIVERE (via piexif, che supporta solo JPEG e WebP:
 # su TIFF e HEIC l'inserimento fallisce con un errore senza messaggio).
@@ -16706,12 +16715,16 @@ class CropOverlay:
                   command=lambda: self._apply(advance=True)
                   ).pack(side="left", padx=4, ipady=3)
 
-        tk.Button(actions, text="Ritaglia prossimo",
+        _crop_next_btn = tk.Button(actions, text="Ritaglia prossimo",
                   font=("TkFixedFont", 8, "bold"),
                   bg="#2a6a3a", fg="white", relief="flat", padx=8,
                   activebackground=SUCCESS,
-                  command=lambda: self._apply(advance=True, open_next=True)
-                  ).pack(side="left", padx=4, ipady=3)
+                  command=lambda: self._apply(advance=True, open_next=True))
+        _crop_next_btn.pack(side="left", padx=4, ipady=3)
+        _tooltip(_crop_next_btn,
+                 _tooltip_tr("Tasto: Invio") + "  |  "
+                 + _tooltip_tr("Tasto preset = ritaglia e sposta") + "  |  "
+                 + _tooltip_tr("Shift + tasto preset = sposta senza ritagliare"))
 
         tk.Button(actions, text="Successiva",
                   font=("TkFixedFont", 8, "bold"),
@@ -17839,10 +17852,10 @@ class CropOverlay:
         self.crop_next()
         return "break"
 
-    def _after_trash(self):
+    def _after_file_removed(self):
         """Il file sotto il ritaglio e' appena stato cestinato
-        (_do_trash): la lista e' gia' aggiornata e current_index punta al
-        file che seguiva. Resta nel ritaglio passando a quel file (o alla
+        (_do_trash) o spostato in un preset (_move_to): la lista e' gia'
+        aggiornata e current_index punta al file che seguiva. Resta nel ritaglio passando a quel file (o alla
         prossima immagine ritagliabile), come "Successiva". Senza questo,
         _show_image() ridisegnava solo il crop e il ritaglio restava
         sull'immagine eliminata (segnalato da Carlo)."""
@@ -17870,18 +17883,8 @@ class CropOverlay:
             s._show_image()
 
     def _apply(self, advance=False, open_next=False):
-        x1,y1,x2,y2 = [int(v) for v in self.sel]
-        x1,x2 = max(0,min(x1,self.iw)), max(0,min(x2,self.iw))
-        y1,y2 = max(0,min(y1,self.ih)), max(0,min(y2,self.ih))
-        if x2-x1 < 4 or y2-y1 < 4:
-            self.sorter._hud_alert("Selezione troppo piccola",
-                "Seleziona un'area piu' grande.", parent=self.sorter.root)
-            return
-        try:
-            cropped = self.orig_img.crop((x1,y1,x2,y2))
-        except Exception as ex:
-            self.sorter._hud_alert("Errore ritaglio",
-                f"Impossibile ritagliare:\n{ex}", parent=self.sorter.root)
+        cropped = self._cropped_image()
+        if cropped is None:
             return
 
         if open_next:
@@ -17895,53 +17898,92 @@ class CropOverlay:
             # Ritaglia: mostra dialogo sovrascrivere/nuovo nome
             self._ask_save(cropped, advance=False)
 
-    def _save_crop(self, cropped, dest, advance, open_next=False):
-        """Salva il crop su dest e gestisce la storia e l'avanzamento."""
+    def _cropped_image(self):
+        """Ritaglio della selezione attuale sull'originale; None (con
+        avviso) se la selezione e' troppo piccola o il ritaglio fallisce."""
+        x1,y1,x2,y2 = [int(v) for v in self.sel]
+        x1,x2 = max(0,min(x1,self.iw)), max(0,min(x2,self.iw))
+        y1,y2 = max(0,min(y1,self.ih)), max(0,min(y2,self.ih))
+        if x2-x1 < 4 or y2-y1 < 4:
+            self.sorter._hud_alert("Selezione troppo piccola",
+                "Seleziona un'area piu' grande.", parent=self.sorter.root)
+            return None
+        try:
+            return self.orig_img.crop((x1,y1,x2,y2))
+        except Exception as ex:
+            self.sorter._hud_alert("Errore ritaglio",
+                f"Impossibile ritagliare:\n{ex}", parent=self.sorter.root)
+            return None
+
+    def save_in_place(self):
+        """Tasto preset a ritaglio aperto (_move_to): sovrascrive il file
+        col ritaglio (backup + storia, come "Ritaglia e avanza") SENZA
+        chiudere il ritaglio ne' avanzare — lo spostamento e il passaggio
+        alla successiva li fa _move_to. False = nulla salvato (selezione
+        troppo piccola, errore): il file allora non va spostato."""
+        cropped = self._cropped_image()
+        if cropped is None:
+            return False
+        try:
+            self._write_crop(cropped, self.filepath)
+        except Exception as ex:
+            self.sorter._hud_alert("Errore ritaglio",
+                f"Impossibile salvare:\n{ex}", parent=self.sorter.root)
+            return False
+        return True
+
+    def _write_crop(self, cropped, dest):
+        """Scrive il ritaglio su dest: backup (se sovrascrive l'originale),
+        salvataggio, aggiornamento Naviga, memoria selezione, storia."""
         fmt = self.orig_img.format or "JPEG"
         kw  = {"quality":95,"subsampling":0} if fmt in ("JPEG","JPG") else {}
+        if dest == self.filepath:
+            # Sovrascrittura dell'originale: serve un vero backup
+            # per poter tornare indietro.
+            backup = make_crop_backup(dest, self.sorter.config)
+            if backup is None:
+                # Fallback al vecchio sistema locale se la cartella non è scrivibile
+                backup = dest + "._crop_backup"
+                shutil.copy2(dest, backup)
+        else:
+            # "Salva con nuovo nome": dest e' un file che non esiste
+            # ancora (deve ancora essere creato qui sotto) — non
+            # c'e' nulla da copiare per un backup. Prima il codice
+            # provava comunque a farne uno copiando DA dest, che
+            # falliva sempre con "No such file or directory" (dest
+            # non esiste ancora) — segnalato da Carlo con
+            # screenshot dell'errore. L'originale (self.filepath)
+            # resta comunque intatto in questo caso, quindi non
+            # serve nessun backup: per togliere la nuova copia
+            # basta eliminarla come un file qualunque.
+            backup = None
+        cropped.save(dest, format=fmt, **kw)
+        # Naviga aperta: miniatura e anteprima del file si aggiornano
+        # subito (o compare la cella del file salvato con nuovo nome).
+        self.sorter._notify_browser_file_changed(dest)
+        remember = self._remember_var.get()
+        self.sorter.config["crop_remember"] = remember
+        if remember:
+            cx1,cy1,cx2,cy2 = [int(v) for v in self.sel]
+            self.sorter.config["crop_size"]  = [cx2-cx1, cy2-cy1]
+            self.sorter.config["crop_pos"]   = [cx1/self.iw, cy1/self.ih,
+                                                 cx2/self.iw, cy2/self.ih]
+            self.sorter.config["crop_ratio"] = [self._aspect_w, self._aspect_h]
+        else:
+            self.sorter.config.pop("crop_size",  None)
+            self.sorter.config.pop("crop_pos",   None)
+            self.sorter.config.pop("crop_ratio", None)
+        save_config(self.sorter.config)
+        if backup:
+            self.sorter.history.append(("cropped", self.filepath, backup))
+            append_history({"action": "cropped", "files": [self.filepath],
+                            "dest": dest, "backup": backup,
+                            "note": "ritaglio"})
+
+    def _save_crop(self, cropped, dest, advance, open_next=False):
+        """Salva il crop su dest e gestisce la storia e l'avanzamento."""
         try:
-            if dest == self.filepath:
-                # Sovrascrittura dell'originale: serve un vero backup
-                # per poter tornare indietro.
-                backup = make_crop_backup(dest, self.sorter.config)
-                if backup is None:
-                    # Fallback al vecchio sistema locale se la cartella non è scrivibile
-                    backup = dest + "._crop_backup"
-                    shutil.copy2(dest, backup)
-            else:
-                # "Salva con nuovo nome": dest e' un file che non esiste
-                # ancora (deve ancora essere creato qui sotto) — non
-                # c'e' nulla da copiare per un backup. Prima il codice
-                # provava comunque a farne uno copiando DA dest, che
-                # falliva sempre con "No such file or directory" (dest
-                # non esiste ancora) — segnalato da Carlo con
-                # screenshot dell'errore. L'originale (self.filepath)
-                # resta comunque intatto in questo caso, quindi non
-                # serve nessun backup: per togliere la nuova copia
-                # basta eliminarla come un file qualunque.
-                backup = None
-            cropped.save(dest, format=fmt, **kw)
-            # Naviga aperta: miniatura e anteprima del file si aggiornano
-            # subito (o compare la cella del file salvato con nuovo nome).
-            self.sorter._notify_browser_file_changed(dest)
-            remember = self._remember_var.get()
-            self.sorter.config["crop_remember"] = remember
-            if remember:
-                cx1,cy1,cx2,cy2 = [int(v) for v in self.sel]
-                self.sorter.config["crop_size"]  = [cx2-cx1, cy2-cy1]
-                self.sorter.config["crop_pos"]   = [cx1/self.iw, cy1/self.ih,
-                                                     cx2/self.iw, cy2/self.ih]
-                self.sorter.config["crop_ratio"] = [self._aspect_w, self._aspect_h]
-            else:
-                self.sorter.config.pop("crop_size",  None)
-                self.sorter.config.pop("crop_pos",   None)
-                self.sorter.config.pop("crop_ratio", None)
-            save_config(self.sorter.config)
-            if backup:
-                self.sorter.history.append(("cropped", self.filepath, backup))
-                append_history({"action": "cropped", "files": [self.filepath],
-                                "dest": dest, "backup": backup,
-                                "note": "ritaglio"})
+            self._write_crop(cropped, dest)
             if open_next:
                 # Avanza alla prossima immagine ritagliabile (salta video,
                 # PDF e file danneggiati) restando nel ritaglio, con la
@@ -23559,6 +23601,15 @@ class ImageSorter:
             self.root.bind(f"<KeyPress-{k}>",     lambda e, key=k: self._move_to(key))
             self.root.bind(f"<Control-KeyPress-{k}>",
                            lambda e, key=k: self._copy_to(key))
+        self.root.bind("<Shift-KeyPress>", self._on_shift_preset_key)
+        for _ks in ("Shift_L", "Shift_R"):
+            self.root.bind_all(f"<KeyPress-{_ks}>",
+                               lambda e: self._set_shift_down(True), add=True)
+            self.root.bind_all(f"<KeyRelease-{_ks}>",
+                               lambda e: self._set_shift_down(False), add=True)
+        # Shift rilasciato fuori dalla finestra: non deve restare "premuto"
+        self.root.bind("<FocusOut>",
+                       lambda e: self._set_shift_down(False), add=True)
         self.root.bind("<Right>",  lambda e: self._skip())
         self.root.bind("<Up>",     lambda e: self._pdf_prev_page())
         self.root.bind("<Down>",   lambda e: self._pdf_next_page())
@@ -23849,7 +23900,7 @@ class ImageSorter:
             pass
         if preset_name != self.config["active_preset"]:
             self._switch_preset_sidebar(preset_name)
-        self._move_to(key)
+        self._move_to(key, crop=not getattr(self, "_shift_down", False))
 
     def _maybe_warn_multi_instance(self):
         """Se ci sono altre istanze di Image Sorter aperte, avvisa con un
@@ -25102,7 +25153,11 @@ class ImageSorter:
         # Toast feedback
         self._show_toast(f"Copiato → {os.path.basename(dest_dir)}")
 
-    def _move_to(self, key):
+    def _move_to(self, key, crop=True):
+        """Sposta il file corrente nella destinazione del tasto `key`.
+        A ritaglio aperto sul file: crop=True lo sovrascrive prima col
+        ritaglio, crop=False (Shift+tasto) lo sposta com'e'; in entrambi
+        i casi il ritaglio prosegue sull'immagine successiva."""
         # Protezione: blocca se il file precedente è ancora in caricamento
         if getattr(self, '_loading_filepath', None):
             self._show_toast("Attendere il caricamento...", duration=1200)
@@ -25184,6 +25239,15 @@ class ImageSorter:
         except OSError as ex:
             self._show_toast(f"Errore cartella destinazione: {ex}", color="#e74c3c", duration=3000)
             return
+        # Ritaglio aperto su questo file: il tasto preset ritaglia e
+        # sposta in un gesto solo (prima spostava l'originale non
+        # ritagliato, lasciando il ritaglio appeso al file sparito).
+        crop_ov = getattr(self, "_crop_overlay", None)
+        if not (crop_ov and getattr(crop_ov, "_active", False)
+                and crop_ov.filepath == filepath):
+            crop_ov = None
+        if crop_ov and crop and not crop_ov.save_in_place():
+            return
         dest_path = os.path.join(dest_dir, os.path.basename(filepath))
         if os.path.exists(dest_path):
             base, ext = os.path.splitext(os.path.basename(filepath))
@@ -25214,7 +25278,30 @@ class ImageSorter:
             self.images.pop(self.current_index)
         else:
             self.skipped.pop(0)
+        if crop_ov:
+            crop_ov._after_file_removed()
+            return
         self._show_image()
+
+    def _on_shift_preset_key(self, e):
+        """Shift + tasto preset: sposta senza ritagliare (vedi _move_to).
+        Si legge il keycode e non il keysym: Shift+1 sul layout italiano
+        e' "exclam", Shift+3 "sterling", Shift+tastierino "KP_End"... —
+        un <Shift-KeyPress-1> non scatterebbe mai."""
+        if self._is_rename_active():
+            return
+        if isinstance(e.widget, (tk.Entry, tk.Text, tk.Spinbox)):
+            return
+        key = SHIFT_PRESET_KEYCODES.get(e.keycode)
+        if key is None:
+            return
+        self._move_to(key, crop=False)
+        return "break"
+
+    def _set_shift_down(self, down):
+        """Stato di Shift, per i click sui tasti preset (_move_to_preset):
+        il command di un tk.Button non riceve l'evento coi modificatori."""
+        self._shift_down = down
 
     def _cancel_delete_pending(self):
         """Annulla il pending delete (chiamato da frecce destra/sinistra)."""
@@ -25592,7 +25679,7 @@ class ImageSorter:
             self.current_index = 0
         crop = self._crop_overlay
         if crop and crop._active:
-            crop._after_trash()
+            crop._after_file_removed()
             return
         self._show_image()
 
@@ -27434,6 +27521,7 @@ class ImageSorter:
                 lambda e, key=k: None if self._is_rename_active() else self._move_to(key))
             self.root.bind(f"<Control-KeyPress-{k}>",
                 lambda e, key=k: self._copy_to(key))
+        self.root.bind("<Shift-KeyPress>", self._on_shift_preset_key)
         self.root.bind("<Right>",        _g(self._skip))
         self.root.bind("<Up>",           _g(self._pdf_prev_page))
         self.root.bind("<Down>",         _g(self._pdf_next_page))

@@ -1,5 +1,5 @@
 # translations.py — Testi e traduzioni IT/EN
-VERSION = "1.47.3"
+VERSION = "1.47.4"
 #
 # COME AGGIUNGERE UNA NUOVA LINGUA
 # 1. Aggiungi un blocco in LANG:  "xx": { "lang_name": "Nome", "app_name": "Image Sorter", ... }
@@ -272,6 +272,8 @@ SHORTCUTS = {
             ("K",                                  "Ritaglia (Krop)"),
             ("\u2192 / \u2190  durante crop",      "Immagine successiva / precedente"),
             ("Invio  durante crop",               "Ritaglia prossimo"),
+            ("1-9 / 0  durante crop",             "Ritaglia e sposta nel preset"),
+            ("Shift + 1-9 / 0  durante crop",     "Sposta nel preset senza ritagliare"),
             ("Ctrl + Z",                           "Annulla ultimo crop"),
             ("Ctrl + X  o  Ctrl + \u2190",         "Annulla ultimo spostamento"),
         ]),
@@ -404,6 +406,8 @@ SHORTCUTS = {
             ("K",                                  "Crop"),
             ("\u2192 / \u2190  during crop",       "Next / previous image"),
             ("Enter  during crop",                "Crop next"),
+            ("1-9 / 0  during crop",              "Crop and move to preset"),
+            ("Shift + 1-9 / 0  during crop",      "Move to preset without cropping"),
             ("Ctrl + Z",                           "Undo last crop"),
             ("Ctrl + X  or  Ctrl + \u2190",        "Undo last move"),
         ]),
@@ -690,6 +694,8 @@ _IT_EN = {
     "Salva con nuovo nome": "Save with new name",
     "Salva e sposta": "Save and move",
     "Ritaglia prossimo": "Crop next",
+    "Tasto preset = ritaglia e sposta": "Preset key = crop and move",
+    "Shift + tasto preset = sposta senza ritagliare": "Shift + preset key = move without cropping",
     "Ritaglia e avanza": "Crop and advance",
     "Successiva": "Next",
     "Ritaglia": "Crop",
