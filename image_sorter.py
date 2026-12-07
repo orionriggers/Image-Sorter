@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Image Sorter
 # Python 3.8+ / tkinter / Linux
-VERSION = "1.47.4"
+VERSION = "1.47.5"
 #
 # Struttura classi:
 #   DuplicateFinder     — ricerca doppioni (3 tab: SHA256, rapida, A vs B)
@@ -16792,6 +16792,18 @@ class CropOverlay:
         for _w in (sorter.root, self._bar):
             _w.bind("<Return>",   self._on_return_key)
             _w.bind("<KP_Enter>", self._on_return_key)
+        # Tasti preset anche col fuoco sulla barra (Toplevel separata: i
+        # bind della root non la raggiungono, e dopo un click su
+        # proporzioni/Magnete i numeri non facevano nulla finche' non si
+        # cliccava sull'immagine) — stessi gestori della finestra principale.
+        for k in KEYS:
+            self._bar.bind(f"<KeyPress-{k}>",
+                           lambda e, key=k: sorter._move_to(key))
+            self._bar.bind(f"<KP_{k}>",
+                           lambda e, key=k: sorter._move_to(key))
+            self._bar.bind(f"<Control-KeyPress-{k}>",
+                           lambda e, key=k: sorter._copy_to(key))
+        self._bar.bind("<Shift-KeyPress>", sorter._on_shift_preset_key)
 
         # Inizializza selezione e disegna
         self._init_selection()

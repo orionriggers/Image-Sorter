@@ -2463,6 +2463,10 @@ keysym dipende dal layout (italiano: Shift+1 = "exclam", Shift+3 =
 riga numeri 10-19, tastierino 79-90). Per i click su tk.Button (il
 command non riceve l'evento), stato di Shift tenuto con bind_all su
 KeyPress/KeyRelease-Shift_L/R (self._shift_down), azzerato su FocusOut.
+v1.47.5: stessi tasti (1-9/0, KP, Ctrl+, Shift+) legati anche sulla barra
+del ritaglio (Toplevel separata, i bind della root non la raggiungono):
+dopo un click sulla barra i numeri non facevano nulla. Il blocco "sidebar
+nascosta senza Deck/pad" resta in _move_to e vale anche da li'.
 
 ===========================================================================
 COME RIPARTIRE IN UNA NUOVA SESSIONE
