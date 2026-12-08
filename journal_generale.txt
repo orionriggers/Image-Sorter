@@ -2551,6 +2551,15 @@ v1.47.13 (image_sorter): finestra Deck, tre ritocchi.
   _apply_dup_marks, partendo da _key_texts (testo senza simbolo).
 - Tasto 0 piu' alto (BTN0_IPAD = 10, era 2): i nove sopra si dividono
   lo spazio che resta.
+v1.47.14 (image_sorter; translations 1.47.8): finestra Deck, riga fissa
+in fondo (riga 6 della griglia, sotto la navigazione in tutte le sue
+forme; altezza riservata PATH_ROW_H) col percorso di destinazione del
+tasto sotto il mouse: subito all'ingresso, vuota all'uscita
+(_show_key_path, legge _key_paths per indice colonna+tasto). Rosso se
+la destinazione non e' raggiungibile, grigio "(nessuna destinazione)".
+Percorso lungo accorciato da sinistra con "…/" (_fit_path, misura in
+pixel col font della riga). _soft_refresh_columns la riscrive se il
+mouse e' fermo su un tasto mentre la destinazione cambia.
 
 ===========================================================================
 COME RIPARTIRE IN UNA NUOVA SESSIONE

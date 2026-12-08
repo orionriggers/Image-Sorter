@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Image Sorter
 # Python 3.8+ / tkinter / Linux
-VERSION = "1.47.13"
+VERSION = "1.47.14"
 #
 # Struttura classi:
 #   DuplicateFinder     — ricerca doppioni (3 tab: SHA256, rapida, A vs B)
@@ -15553,6 +15553,9 @@ class KeypadPopup:
     # Simboli per i tasti con la stessa cartella di destinazione fra le
     # colonne mostrate: un simbolo per ogni gruppo, cosi' si vede chi va
     # con chi. Oltre l'ultimo si ricomincia dal primo.
+    # Riga in fondo col percorso del tasto sotto il mouse: altezza sempre
+    # riservata, cosi' la finestra non cambia misura quando si riempie.
+    PATH_ROW_H = 20
     DUP_MARKS = "\u25c6\u25b2\u25a0\u25cf\u2605\u25bc\u2666\u2665"
 
     def __init__(self, parent, sorter):
@@ -15965,6 +15968,15 @@ class KeypadPopup:
                              lambda e, c=ci, key=k: self._slot_drag_start(e, c, key))
                     btn.bind("<B1-Motion>", self._slot_drag_motion)
                     btn.bind("<ButtonRelease-1>", self._slot_drag_release)
+                    # Percorso di destinazione nella riga in fondo. Indice
+                    # di colonna e tasto, non il percorso di adesso: dopo
+                    # un cambio preset "leggero" sarebbe quello vecchio.
+                    btn.bind("<Enter>",
+                             lambda e, c=ci, key=k: self._show_key_path(c, key),
+                             add="+")
+                    btn.bind("<Leave>",
+                             lambda e: self._show_key_path(None, None),
+                             add="+")
                     if k == "0":
                         # Riga 0: altezza ridotta, non si espande verticalmente
                         btn.grid(row=ri, column=gi, columnspan=colspan,
@@ -16062,6 +16074,20 @@ class KeypadPopup:
                           ipady=self.BTN_IPAD)
                 w.rowconfigure(3+ri, weight=0)
 
+        # ---- Riga 6: percorso del tasto sotto il mouse ----
+        # Indice fisso, sotto la navigazione in tutte le sue forme (una
+        # riga con 3+ colonne, due con 2, tre con 1).
+        w.rowconfigure(6, weight=0)
+        pf = tk.Frame(w, bg=BG_COLOR, height=self.PATH_ROW_H)
+        pf.grid(row=6, column=0, columnspan=max(1, ncols), sticky="ew",
+                padx=PAD_OUT, pady=(0, PAD_IN))
+        pf.pack_propagate(False)
+        self._path_lbl = tk.Label(pf, text="", anchor="w",
+                                  font=("TkFixedFont", 8),
+                                  bg=BG_COLOR, fg=HUD_CYAN)
+        self._path_lbl.pack(fill="both", expand=True)
+        self._path_key = None
+
     # ------------------------------------------------------------------
     def _switch_preset(self, preset_name):
         if not preset_name or preset_name not in self.sorter.config["presets"]:
@@ -16147,9 +16173,52 @@ class KeypadPopup:
             self._apply_dup_marks()
             self._paint_menus()
             self._check_dest_availability()
+            # Mouse fermo su un tasto mentre la destinazione cambia
+            # (tendina, trascinamento, tasto destro): la riga va riscritta.
+            if getattr(self, "_path_key", None):
+                self._show_key_path(*self._path_key)
             return True
         except Exception:
             return False
+
+    def _fit_path(self, path, larghezza):
+        """Accorcia `path` perche' stia in `larghezza` pixel col carattere
+        della riga in fondo: toglie cartelle da sinistra e mette "\u2026/"
+        davanti, tenendo sempre almeno l'ultima (quella che conta)."""
+        misura = tkfont.Font(font=self._path_lbl.cget("font")).measure
+        if larghezza <= 1 or misura(path) <= larghezza:
+            return path
+        parti = [p for p in path.split(os.sep) if p]
+        while len(parti) > 1:
+            parti.pop(0)
+            corto = "\u2026" + os.sep + os.sep.join(parti)
+            if misura(corto) <= larghezza:
+                return corto
+        return "\u2026" + os.sep + (parti[0] if parti else "")
+
+    def _show_key_path(self, ci, k):
+        """Scrive nella riga in fondo la cartella di destinazione del tasto
+        (ci, k) — chiamata quando il mouse ci entra — o la svuota con
+        (None, None), quando esce. Rosso se la destinazione non e'
+        raggiungibile, grigio se il tasto non ne ha una."""
+        lbl = getattr(self, "_path_lbl", None)
+        try:
+            if lbl is None or not lbl.winfo_exists():
+                return
+            self._path_key = (ci, k) if k is not None else None
+            if k is None or (ci, k) not in self._key_paths:
+                lbl.config(text="")
+                return
+            path = self._key_paths[(ci, k)]
+            if not path:
+                lbl.config(text=_tooltip_tr("(nessuna destinazione)"),
+                           fg=MUTED_COLOR)
+                return
+            irragg = dest_available_cached(path) is False
+            lbl.config(text=tk_safe(self._fit_path(path, lbl.winfo_width() - 4)),
+                       fg="#e74c3c" if irragg else HUD_CYAN)
+        except Exception:
+            pass
 
     def _dup_marks(self):
         """{(colonna, tasto): simbolo} per i tasti la cui cartella di
