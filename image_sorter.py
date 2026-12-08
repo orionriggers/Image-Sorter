@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Image Sorter
 # Python 3.8+ / tkinter / Linux
-VERSION = "1.47.16"
+VERSION = "1.47.17"
 #
 # Struttura classi:
 #   DuplicateFinder     — ricerca doppioni (3 tab: SHA256, rapida, A vs B)
@@ -13435,6 +13435,7 @@ class FolderBrowser:
         if mode is None:
             return
         moved, errors, skipped = 0, [], 0
+        spostati = []
         for fpath in list(paths):
             if not os.path.isfile(fpath):
                 continue
@@ -13451,9 +13452,13 @@ class FolderBrowser:
                 append_history({"action": "moved_browser",
                                 "files": [fpath], "dest": dest_path,
                                 "note": os.path.basename(dest_dir)})
+                spostati.append(fpath)
             except Exception as ex:
                 errors.append(f"{os.path.basename(fpath)}: {ex}")
         self._sel_clear()
+        # La finestra principale va avvisata: senza, continuava a mostrare
+        # un file che non c'era piu' (vedi _files_moved_elsewhere).
+        self.sorter._files_moved_elsewhere(spostati)
         if self._current_folder:
             self._load_thumbnails(self._current_folder)
         self._refresh_node_text(dest_dir, self._current_folder)
@@ -24233,6 +24238,45 @@ class ImageSorter:
         self._flash_key(key)
         return dest_path
 
+    def _files_moved_elsewhere(self, paths):
+        """File spostati da un'altra finestra (Naviga): li toglie
+        dall'elenco della principale e, se fra loro c'era quello mostrato,
+        passa al successivo.
+
+        Con Naviga aperto un tasto preset sposta la selezione di Naviga,
+        che all'apertura e' proprio l'immagine mostrata qui: il file
+        partiva ma la principale restava ferma su di lui, e il tasto
+        sembrava non fare nulla (segnalato da Carlo). Alla pressione dopo,
+        _move_to trovava il file mancante e si limitava ad avanzare."""
+        gone = set(paths)
+        n = (sum(1 for p in self.images if p in gone)
+             + sum(1 for p in self.skipped if p in gone))
+        if not n:
+            return
+        cur = self._current_file()
+        idx = self.current_index
+        prima = sum(1 for p in self.images[:idx] if p in gone)
+        # Sul posto, come i pop() di _move_to: stessa lista, stesso oggetto
+        self.images[:]  = [p for p in self.images if p not in gone]
+        self.skipped[:] = [p for p in self.skipped if p not in gone]
+        self.moved_count += n
+        self.current_index = max(0, idx - prima)
+        if cur not in gone:
+            # L'immagine mostrata resta: cambia solo la sua posizione
+            try:
+                self._update_nav_slider()
+            except Exception:
+                pass
+            return
+        self._zoom_factor = 1.0
+        crop_ov = getattr(self, "_crop_overlay", None)
+        if (crop_ov and getattr(crop_ov, "_active", False)
+                and crop_ov.filepath == cur):
+            # Ritaglio aperto sul file sparito: prosegue sul successivo
+            crop_ov._after_file_removed()
+            return
+        self._show_image()
+
     def _move_to_preset(self, key, preset_name):
         """Clicca un tasto di qualsiasi colonna: attiva quel preset (se non lo e')
         e poi sposta il file nella cartella corrispondente.
@@ -25843,8 +25887,19 @@ class ImageSorter:
                     if fb and fb.win.winfo_exists() and fb._current_folder:
                         self.root.after(100, lambda:
                             fb._load_thumbnails(fb._current_folder))
+                    # Il file era stato tolto dall'elenco della principale
+                    # (_files_moved_elsewhere): se e' della cartella
+                    # aperta ci torna, e lo si mostra come per "moved".
+                    if (orig not in self.images and self.source_folder
+                            and os.path.normpath(os.path.dirname(orig))
+                            == os.path.normpath(self.source_folder)):
+                        self.moved_count -= 1
+                        idx = self._find_insert_index(orig)
+                        self.images.insert(idx, orig)
+                        self.current_index = idx
+                        self._show_image()
                 except Exception: pass
-            return  # non chiamare _show_image per moved_browser
+            return  # _show_image solo se il file e' tornato nell'elenco
         elif action[0] == "moved_timeline":
             _, orig, dest = action
             if os.path.isfile(dest):

@@ -2571,6 +2571,19 @@ riservato al perimetro della colonna attiva. Bordo delle colonne non
 attive invisibile (BG_COLOR, era grigio). Lo spazio del perimetro e'
 riservato, non aggiunto alla colonna attiva: allargarla davvero
 sposterebbe le altre a ogni cambio di preset.
+v1.47.17 (image_sorter): tasto preset con Naviga aperto. _move_to, se
+Naviga ha file selezionati, delega a FolderBrowser._sel_move — e Naviga
+all'apertura seleziona proprio l'immagine mostrata nella principale. Il
+file partiva, ma _move_files_to non toccava sorter.images: la
+principale restava sul file sparito ("il tasto non fa nulla"), e alla
+pressione dopo _move_to lo trovava mancante e avanzava soltanto.
+Ora _move_files_to chiama ImageSorter._files_moved_elsewhere (toglie i
+file da images/skipped, sistema current_index, mostra il successivo se
+quello a schermo e' partito, ritaglio compreso). Ctrl+Z di
+"moved_browser" rimette il file nell'elenco e lo mostra, come "moved".
+INSEGNAMENTO: chi sposta/cestina file da una finestra secondaria deve
+avvisare la principale. ANCORA SCOPERTI in Naviga: cestino, trascinamento
+su cartella, taglia/incolla, rinomina — stesso difetto, da verificare.
 
 ===========================================================================
 COME RIPARTIRE IN UNA NUOVA SESSIONE
