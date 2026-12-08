@@ -2528,6 +2528,17 @@ fisico, menu, Naviga): _rotate_image chiude il ritaglio se e' sullo
 stesso file e lo riapre sull'immagine ruotata (on_done ->
 _reopen_crop_when_loaded). Prima il ritaglio teneva in memoria
 l'immagine NON ruotata: salvandolo dopo, la rotazione si perdeva.
+v1.47.12 (image_sorter; translations 1.47.7): finestra Deck, tasto
+destro sul nome (tendina) di una colonna = rinomina il preset.
+Punto unico ImageSorter._rename_preset_interactive, usato anche da
+Impostazioni > Preset > Rinomina; aggiorna etichetta, barra laterale,
+Deck a schermo (KeypadPopup._on_preset_renamed: ricostruzione forzata,
+le voci delle tendine sono fissate alla creazione), elenco in
+Impostazioni se aperto, Deck fisico.
+INSEGNAMENTO: rinominare una chiave con d[new] = d.pop(old) la sposta
+in FONDO al dizionario. Per i preset l'ordine conta (elenco, colore per
+indice in preset_color): la vecchia rinomina cambiava posto e colore al
+preset. Ora rename_preset_in_config ricostruisce il dizionario in ordine.
 
 ===========================================================================
 COME RIPARTIRE IN UNA NUOVA SESSIONE

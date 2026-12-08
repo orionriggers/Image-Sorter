@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Image Sorter
 # Python 3.8+ / tkinter / Linux
-VERSION = "1.47.11"
+VERSION = "1.47.12"
 #
 # Struttura classi:
 #   DuplicateFinder     — ricerca doppioni (3 tab: SHA256, rapida, A vs B)
@@ -2305,6 +2305,21 @@ def preset_color(config, preset_name, fallback=None):
     if 0 <= idx < len(PRESET_COLORS):
         return PRESET_COLORS[idx]
     return fallback or HUD_CYAN
+
+def rename_preset_in_config(config, old, new):
+    """Rinomina il preset `old` in `new` dentro `config`, SENZA salvare.
+    Il dizionario viene ricostruito per tenere il preset nella stessa
+    posizione: presets[new] = presets.pop(old) lo mandava in fondo, e con
+    la posizione cambiava anche il colore (preset_color va per indice).
+    Aggiorna anche il preset attivo e le colonne del Deck."""
+    config["presets"] = {
+        (new if n == old else n): v for n, v in config["presets"].items()}
+    if config.get("active_preset") == old:
+        config["active_preset"] = new
+    # Colonne del Deck che mostravano il preset (vedi _load_col_presets)
+    config["keypad_col_presets"] = [
+        new if n == old else n
+        for n in config.get("keypad_col_presets") or []]
 
 HUD_DIM      = "#1a3a5a"
 
@@ -15651,8 +15666,30 @@ class KeypadPopup:
                               bg=PANEL_COLOR, fg=TEXT_COLOR,
                               activebackground=HIGHLIGHT, activeforeground="white")
             om.grid(row=0, column=1, sticky="ew", ipady=1)
+            om.bind("<Button-3>",
+                    lambda e, c=ci: self._rename_col_preset(c))
+            _tooltip(om, _tooltip_tr("Tasto destro: rinomina il preset"))
             self._hdr_widgets[ci] = (dot, om)
             self._paint_header(ci)
+
+    def _rename_col_preset(self, ci):
+        """Tasto destro sul nome (tendina) della colonna `ci`: rinomina
+        il preset senza passare da Impostazioni."""
+        if 0 <= ci < len(self._col_presets) and self._col_presets[ci]:
+            self.sorter._rename_preset_interactive(
+                self._col_presets[ci], parent=self.win)
+        return "break"
+
+    def _on_preset_renamed(self, old, new):
+        """Un preset ha cambiato nome: aggiorna le colonne e ricostruisce
+        la finestra. L'aggiornamento leggero non basta, le voci delle
+        tendine sono fissate alla creazione: azzerando _hdr_widgets
+        _soft_refresh_columns rinuncia e refresh_labels rifa' tutto,
+        lasciando la finestra dov'e'."""
+        self._col_presets = [new if n == old else n
+                             for n in self._col_presets]
+        self._hdr_widgets = {}
+        self.refresh_labels()
 
     def _paint_header(self, ci):
         """Colori di pallino e tendina della colonna `ci`: col colore del
@@ -19169,24 +19206,10 @@ class SettingsDialog:
         old = self._selected_name()
         if not old:
             return
-        new = self.sorter._hud_prompt(
-            "Rinomina", f"Nuovo nome per '{old}':",
-            initial=old, ok_label="Rinomina", parent=self.win)
-        if not new or new == old:
-            return
-        new = sanitize_name(new)
-        if not new or new in self.config["presets"]:
-            self._hud_alert("Nome non valido", f"'{new}' non valido.", parent=self.win)
-            return
-        self.config["presets"][new] = self.config["presets"].pop(old)
-        if self.config.get("active_preset") == old:
-            self.config["active_preset"] = new
-        # Colonne del Deck che mostravano il preset (vedi _load_col_presets)
-        self.config["keypad_col_presets"] = [
-            new if n == old else n
-            for n in self.config.get("keypad_col_presets") or []]
-        save_config(self.config)
-        self._refresh_list(select_name=new)
+        # Stessa rinomina del tasto destro sul nome nel Deck
+        new = self.sorter._rename_preset_interactive(old, parent=self.win)
+        if new:
+            self._refresh_list(select_name=new)
 
     def _delete_preset(self):
         name = self._selected_name()
@@ -30032,6 +30055,44 @@ class ImageSorter:
         dlg.grab_set()
         parent.wait_window(dlg)
         return result[0]
+
+    def _rename_preset_interactive(self, old, parent=None):
+        """Chiede il nuovo nome del preset `old` e lo rinomina. Punto unico
+        per Impostazioni > Preset > Rinomina e per il tasto destro sul nome
+        nella finestra Deck. Ritorna il nome nuovo, o None se non cambia."""
+        if old not in self.config["presets"]:
+            return None
+        parent = parent or self.root
+        new = self._hud_prompt(
+            "Rinomina", f"Nuovo nome per '{old}':",
+            initial=old, ok_label="Rinomina", parent=parent)
+        if not new or new == old:
+            return None
+        new = sanitize_name(new)
+        if not new or new in self.config["presets"]:
+            self._hud_alert("Nome non valido", f"'{new}' non valido.",
+                            parent=parent)
+            return None
+        rename_preset_in_config(self.config, old, new)
+        save_config(self.config)
+        # Tutto cio' che mostra il nome del preset
+        self._update_preset_label()
+        mode = get_sidebar_mode(self.config)
+        if mode == "inline":
+            self._build_sidebar()
+        elif mode == "popup" and self.sidebar_popup:
+            self.sidebar_popup.refresh()
+        if self.keypad_popup:
+            self.keypad_popup._on_preset_renamed(old, new)
+        sd = getattr(self, "_settings_dialog", None)
+        try:
+            if sd and sd.win.winfo_exists():
+                sd._refresh_list(select_name=new)
+        except Exception:
+            pass
+        if getattr(self, "_stream_deck", None):
+            self.root.after(50, self._stream_deck.refresh_all)
+        return new
 
     def _hud_prompt(self, title, message, initial="", hint="",
                     ok_label="OK", parent=None):

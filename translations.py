@@ -1,5 +1,5 @@
 # translations.py — Testi e traduzioni IT/EN
-VERSION = "1.47.6"
+VERSION = "1.47.7"
 #
 # COME AGGIUNGERE UNA NUOVA LINGUA
 # 1. Aggiungi un blocco in LANG:  "xx": { "lang_name": "Nome", "app_name": "Image Sorter", ... }
@@ -696,6 +696,7 @@ _IT_EN = {
     "Ritaglia prossimo": "Crop next",
     "Click: colonna attiva (tastiera e Deck fisico)": "Click: active column (keyboard and physical Deck)",
     "Trascina: sposta la colonna": "Drag: move the column",
+    "Tasto destro: rinomina il preset": "Right-click: rename the preset",
     "Tasto preset = ritaglia e sposta": "Preset key = crop and move",
     "Shift + tasto preset = sposta senza ritagliare": "Shift + preset key = move without cropping",
     "Ritaglia e avanza": "Crop and advance",
