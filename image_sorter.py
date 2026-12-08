@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Image Sorter
 # Python 3.8+ / tkinter / Linux
-VERSION = "1.47.15"
+VERSION = "1.47.16"
 #
 # Struttura classi:
 #   DuplicateFinder     — ricerca doppioni (3 tab: SHA256, rapida, A vs B)
@@ -15561,6 +15561,13 @@ class KeypadPopup:
     # del percorso rientrano della stessa misura, cosi' i loro bordi
     # cadono esattamente su quelli dei tasti (prima sporgevano di 3 px).
     KEY_INSET = 3
+    # Margine orizzontale fra una colonna e l'altra, oltre al bordo. Zero:
+    # fra i tasti di due colonne vicine restano 6 px = i 4 px che separano
+    # due tasti qualunque + 1 px per parte riservato al perimetro colorato
+    # della colonna attiva (prima erano 10). Riservato e non aggiunto al
+    # momento: allargare davvero la colonna attiva sposterebbe tutte le
+    # altre a ogni cambio di preset.
+    COL_PAD = 0
     DUP_MARKS = "\u25c6\u25b2\u25a0\u25cf\u2605\u25bc\u2666\u2665"
 
     def __init__(self, parent, sorter):
@@ -15654,8 +15661,8 @@ class KeypadPopup:
         for ci in range(ncols):
             hdr = tk.Frame(w, bg=BG_COLOR)
             hdr.grid(row=0, column=ci, sticky="ew",
-                     padx=((4 if ci==0 else 2) + self.KEY_INSET,
-                           (4 if ci==ncols-1 else 2) + self.KEY_INSET),
+                     padx=((4 if ci==0 else self.COL_PAD) + self.KEY_INSET,
+                           (4 if ci==ncols-1 else self.COL_PAD) + self.KEY_INSET),
                      pady=(3,2))
             hdr.columnconfigure(1, weight=1)
             dot = tk.Button(hdr, text="\u25cf", width=2,
@@ -15923,12 +15930,15 @@ class KeypadPopup:
                     preset_names[ci] if ci < len(preset_names) else None)
             is_active = (pname == active) if pname else False
             border    = (preset_color(self.sorter.config, pname, HIGHLIGHT)
-                         if is_active else ACCENT_COLOR)
+                         if is_active else BG_COLOR)
 
+            # Bordo di 1 px: colorato sulla colonna attiva, invisibile
+            # sulle altre (era grigio: ora i bordi di due colonne vicine
+            # si toccano, e grigio accanto al colore stonerebbe).
             col_wrap = tk.Frame(w, bg=border)
             col_wrap.grid(row=1, column=ci, sticky="nsew",
-                          padx=(PAD_OUT if ci == 0 else PAD_IN,
-                                PAD_OUT if ci == ncols-1 else PAD_IN),
+                          padx=(PAD_OUT if ci == 0 else self.COL_PAD,
+                                PAD_OUT if ci == ncols-1 else self.COL_PAD),
                           pady=(PAD_IN, PAD_IN))
             col_wrap.columnconfigure(0, weight=1)
             col_wrap.rowconfigure(0, weight=1)
@@ -16023,7 +16033,7 @@ class KeypadPopup:
         # ---- Riga 3: navigazione, un bottone per colonna ----
         # Margini aumentati di KEY_INSET: bordi allineati ai tasti sopra.
         NAV_OUT = PAD_OUT + self.KEY_INSET
-        NAV_IN  = PAD_IN + self.KEY_INSET
+        NAV_IN  = self.COL_PAD + self.KEY_INSET
         # Con tre colonne ci stanno INDIETRO / SALTA / CANC. Ogni colonna
         # in piu' libera spazio per un'altra azione sul file corrente,
         # invece di lasciare la riga mezza vuota.
@@ -16148,7 +16158,7 @@ class KeypadPopup:
                     return False
                 is_active = (pname == active) if pname else False
                 border = (preset_color(self.sorter.config, pname, HIGHLIGHT)
-                          if is_active else ACCENT_COLOR)
+                          if is_active else BG_COLOR)
                 col_wrap.config(bg=border)
                 wraps[ci] = (col_wrap, pname)
 

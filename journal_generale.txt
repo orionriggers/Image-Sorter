@@ -2565,6 +2565,12 @@ DENTRO la loro colonna (1 px di bordo colonna + 2 px di margine tasto):
 intestazione, navigazione e riga del percorso sporgevano di quei 3 px
 per lato. Ora rientrano di KEY_INSET e i bordi coincidono al pixel.
 Tendina "nsew": alta quanto il pallino (era 1 px piu' bassa).
+v1.47.16 (image_sorter): finestra Deck, spazio fra le colonne da 10 a
+6 px (COL_PAD = 0): i 4 px che separano due tasti + 1 px per parte
+riservato al perimetro della colonna attiva. Bordo delle colonne non
+attive invisibile (BG_COLOR, era grigio). Lo spazio del perimetro e'
+riservato, non aggiunto alla colonna attiva: allargarla davvero
+sposterebbe le altre a ogni cambio di preset.
 
 ===========================================================================
 COME RIPARTIRE IN UNA NUOVA SESSIONE
