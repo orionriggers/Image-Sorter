@@ -2613,6 +2613,24 @@ contiene) quella aperta nella principale; file AGGIUNTI alla cartella
 (Incolla) non entrano nell'elenco della principale.
 _refresh_after_rename (barra azioni di Naviga) ricarica da disco e
 rimetterebbe in elenco i file saltati: lasciato com'e', da rivedere.
+v1.47.20 (image_sorter): su cosa agisce un tasto preset con Naviga
+aperto. Prima in _move_to vinceva SEMPRE la selezione di Naviga (cartella
+o file). Due danni: (1) dopo SALTA/freccia nella principale la selezione
+di Naviga restava sul file di prima, e il tasto spostava QUELLO lasciando
+a schermo l'immagine (anche col ritaglio aperto: nessun ritaglio, file
+sbagliato); (2) una cartella cliccata nell'albero partiva per intero,
+senza conferma e senza Ctrl+Z, e restava "in canna" anche a Naviga
+chiuso. Ora ImageSorter._last_work_window ("main"/"naviga"), aggiornata
+dai <FocusIn> di root e della finestra Naviga: la selezione di Naviga
+vale solo se Naviga e' l'ultima finestra in cui si e' lavorato. Deck a
+schermo e fisico non la cambiano; _open_crop la porta a "main"; la
+chiusura di Naviga la riporta a "main" e azzera
+_selected_browser_folder.
+LIMITE DELLA VERIFICA: sotto xvfb non c'e' window manager, i <FocusIn>
+sono stati generati a mano. Il comportamento col fuoco vero (Deck
+topmost, tre monitor) va confermato da Carlo.
+Timeline ha lo stesso schema ("se ha file selezionati vince lei") e NON
+e' stata toccata.
 
 ===========================================================================
 COME RIPARTIRE IN UNA NUOVA SESSIONE

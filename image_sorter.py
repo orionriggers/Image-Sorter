@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Image Sorter
 # Python 3.8+ / tkinter / Linux
-VERSION = "1.47.19"
+VERSION = "1.47.20"
 #
 # Struttura classi:
 #   DuplicateFinder     — ricerca doppioni (3 tab: SHA256, rapida, A vs B)
@@ -8176,6 +8176,13 @@ class FolderBrowser:
         self.win.bind("<Escape>", lambda e: self._on_close())
         self.win.bind("<Control-z>", lambda e: self.sorter._undo_last())
         self.win.bind("<Control-Z>", lambda e: self.sorter._undo_last())
+        # Finestra di lavoro attiva (vedi ImageSorter._last_work_window):
+        # appena aperta e' Naviga, poi segue il fuoco.
+        self.sorter._last_work_window = "naviga"
+        self.win.bind("<FocusIn>",
+                      lambda e: setattr(self.sorter, "_last_work_window",
+                                        "naviga"),
+                      add="+")
         hud_apply(self.win)
         # Icona finestra — usa i refs già caricati dalla root
         try:
@@ -15517,6 +15524,11 @@ class FolderBrowser:
         except Exception:
             pass
         self.sorter.folder_browser = None
+        # Naviga chiuso: i tasti preset tornano alla principale, e la
+        # cartella selezionata qui non deve restare "in canna" (un tasto
+        # preset l'avrebbe spostata anche a finestra chiusa).
+        self.sorter._last_work_window = "main"
+        self.sorter._selected_browser_folder = None
         # La finestra sparisce SUBITO, le celle si distruggono dopo a
         # piccoli lotti. Distruggere in un colpo tutti i widget di una
         # cartella grande (oltre 27.000 con 1592 file e la riga stelle
@@ -23256,6 +23268,11 @@ class ImageSorter:
         self._unlocked_private = set()  # si azzera ad ogni riavvio
         threading.Thread(target=_init_sounds, daemon=True).start()
         self.folder_browser          = None
+        # Ultima finestra di LAVORO usata, "main" o "naviga": decide su
+        # cosa agisce un tasto preset quando sono aperte entrambe (vedi
+        # _move_to). La aggiornano i <FocusIn> delle due finestre; Deck a
+        # schermo e Deck fisico non la cambiano.
+        self._last_work_window       = "main"
         self._selected_browser_folder = None  # cartella selezionata nel browser per spostamento con preset
 
 
@@ -24009,6 +24026,9 @@ class ImageSorter:
         self.root.bind("<Control-x>", lambda e: self._undo_last())
         self.root.bind("<Control-X>", lambda e: self._undo_last())
         self.root.bind("<Control-z>", lambda e: self._undo_last())
+        self.root.bind("<FocusIn>",
+                       lambda e: setattr(self, "_last_work_window", "main"),
+                       add="+")
         self.root.bind("<Control-Z>", lambda e: self._undo_last())
         self.root.bind("<Prior>", lambda e: self._cycle_preset(-1))
         self.root.bind("<Next>",  lambda e: self._cycle_preset(1))
@@ -25663,9 +25683,19 @@ class ImageSorter:
         if not sd_active and not kp_active and not sb_visible:
             self._flash_blocked()
             return
+        # Con Naviga aperto il tasto agisce sulla selezione di Naviga
+        # (cartella o file) SOLO se Naviga e' l'ultima finestra in cui si
+        # e' lavorato; altrimenti sull'immagine della principale. Prima
+        # vinceva sempre Naviga: dopo SALTA o una freccia nella principale
+        # la sua selezione restava sul file di prima, e il tasto spostava
+        # QUELLO invece dell'immagine a schermo; una cartella cliccata
+        # nell'albero partiva per intero (segnalato da Carlo: "mancato
+        # spostamento", anche col ritaglio aperto).
+        naviga_attiva = (getattr(self, "_last_work_window", "main")
+                         == "naviga")
         # Controlla se c'è una cartella selezionata nel browser
         sel_folder = getattr(self, '_selected_browser_folder', None)
-        if sel_folder and os.path.isdir(sel_folder):
+        if naviga_attiva and sel_folder and os.path.isdir(sel_folder):
             dest_dir = self._dest_path(key)
             if not dest_dir or not dest_dir.strip():
                 self._prompt_empty_preset(key)
@@ -25688,7 +25718,8 @@ class ImageSorter:
 
         # Se il FolderBrowser è aperto con file selezionati, usa la sua logica nativa
         fb = getattr(self, 'folder_browser', None)
-        if (fb and hasattr(fb, 'win') and fb.win.winfo_exists()
+        if (naviga_attiva and fb and hasattr(fb, 'win')
+                and fb.win.winfo_exists()
                 and hasattr(fb, '_selected_files') and fb._selected_files):
             dest_dir = self._dest_path(key)
             if dest_dir and dest_dir.strip():
@@ -26996,6 +27027,9 @@ class ImageSorter:
         win.focus_set()
 
     def _open_crop(self, filepath):
+        # Il ritaglio e' lavoro sulla principale: da qui i tasti preset
+        # riguardano l'immagine ritagliata, non la selezione di Naviga.
+        self._last_work_window = "main"
         if is_video(filepath) or is_pdf(filepath):
             self._hud_alert("Ritaglio",
                 "Il ritaglio non e' disponibile per video e PDF.",
