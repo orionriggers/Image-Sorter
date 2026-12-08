@@ -2584,6 +2584,16 @@ quello a schermo e' partito, ritaglio compreso). Ctrl+Z di
 INSEGNAMENTO: chi sposta/cestina file da una finestra secondaria deve
 avvisare la principale. ANCORA SCOPERTI in Naviga: cestino, trascinamento
 su cartella, taglia/incolla, rinomina — stesso difetto, da verificare.
+v1.47.18 (image_sorter): spostamento da Naviga (_move_files_to: tasto
+preset con selezione, menu, trascinamento).
+- Suono "move", uno solo per tutto il blocco (mancava del tutto).
+- Blocco di piu' file = UNA voce: in memoria ("moved_browser_batch",
+  [(origine, destinazione), ...]) e nello storico col formato gia' usato
+  da Taglia/Incolla (files/dests), che Storico sapeva gia' annullare.
+  Prima era una voce per file: Ctrl+Z ne riportava indietro uno solo.
+  Un file solo resta "moved_browser". Ctrl+Z del blocco: tutti i file
+  tornano, quelli della cartella aperta rientrano nell'elenco della
+  principale, l'immagine a schermo resta la stessa.
 
 ===========================================================================
 COME RIPARTIRE IN UNA NUOVA SESSIONE

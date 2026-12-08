@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Image Sorter
 # Python 3.8+ / tkinter / Linux
-VERSION = "1.47.17"
+VERSION = "1.47.18"
 #
 # Struttura classi:
 #   DuplicateFinder     — ricerca doppioni (3 tab: SHA256, rapida, A vs B)
@@ -13436,6 +13436,7 @@ class FolderBrowser:
             return
         moved, errors, skipped = 0, [], 0
         spostati = []
+        coppie = []   # (origine, destinazione) dei file davvero spostati
         for fpath in list(paths):
             if not os.path.isfile(fpath):
                 continue
@@ -13447,14 +13448,32 @@ class FolderBrowser:
                 shutil.move(fpath, dest_path)
                 if _METADATA_STORE_AVAILABLE:
                     metadata_store.rename_path(fpath, dest_path)
-                self.sorter.history.append(("moved_browser", fpath, dest_path))
                 moved += 1
-                append_history({"action": "moved_browser",
-                                "files": [fpath], "dest": dest_path,
-                                "note": os.path.basename(dest_dir)})
                 spostati.append(fpath)
+                coppie.append((fpath, dest_path))
             except Exception as ex:
                 errors.append(f"{os.path.basename(fpath)}: {ex}")
+        # Storia (Ctrl+Z) e storico: UNA voce per l'intero blocco. Prima
+        # era una per file, e Ctrl+Z riportava indietro un file solo alla
+        # volta: un blocco di cento file non si annullava (segnalato da
+        # Carlo). Un file solo resta "moved_browser", come sempre.
+        if len(coppie) == 1:
+            _o, _d = coppie[0]
+            self.sorter.history.append(("moved_browser", _o, _d))
+            append_history({"action": "moved_browser",
+                            "files": [_o], "dest": _d,
+                            "note": os.path.basename(dest_dir)})
+        elif coppie:
+            self.sorter.history.append(("moved_browser_batch", list(coppie)))
+            # Stesso formato di Taglia/Incolla: Storico lo sa gia' annullare
+            append_history({"action": "moved_browser_batch",
+                            "files": [o for o, d in coppie],
+                            "dests": [d for o, d in coppie],
+                            "dest":  dest_dir,
+                            "note":  os.path.basename(dest_dir)})
+        if coppie:
+            # Un suono solo per tutto il blocco (mancava del tutto)
+            play_sound("move")
         self._sel_clear()
         # La finestra principale va avvisata: senza, continuava a mostrare
         # un file che non c'era piu' (vedi _files_moved_elsewhere).
@@ -25871,6 +25890,59 @@ class ImageSorter:
                 self.current_index = idx
                 self._show_toast("Ritaglio e spostamento annullati",
                                  color=WARNING, duration=1200)
+        elif action[0] == "moved_browser_batch":
+            # Blocco di file spostato da Naviga: tornano tutti in un passo
+            fatti, tornati = 0, []
+            for orig, dest in action[1]:
+                if not os.path.isfile(dest) or os.path.exists(orig):
+                    continue
+                try:
+                    os.makedirs(os.path.dirname(orig), exist_ok=True)
+                    shutil.move(dest, orig)
+                    if _METADATA_STORE_AVAILABLE:
+                        metadata_store.rename_path(dest, orig)
+                    fatti += 1
+                    tornati.append(orig)
+                except Exception:
+                    pass
+            if fatti:
+                play_sound("undo")
+            saltati = len(action[1]) - fatti
+            self._show_toast(
+                f"Annullato: {fatti} file"
+                + (f" ({saltati} non ripristinati)" if saltati else ""),
+                color=WARNING, duration=1800)
+            fb = getattr(self, "folder_browser", None)
+            if fb and fb.win.winfo_exists() and fb._current_folder:
+                self.root.after(100, lambda:
+                    fb._load_thumbnails(fb._current_folder))
+            # Quelli della cartella aperta tornano nell'elenco della
+            # principale (vedi _files_moved_elsewhere); l'immagine a
+            # schermo resta la stessa, se ce n'era una.
+            cur = self._current_file()
+            src = os.path.normpath(self.source_folder or "")
+            rientrati = 0
+            for orig in tornati:
+                if (orig not in self.images and src
+                        and os.path.normpath(os.path.dirname(orig)) == src):
+                    self.images.insert(self._find_insert_index(orig), orig)
+                    rientrati += 1
+            if rientrati:
+                self.moved_count -= rientrati
+                if cur in self.images:
+                    self.current_index = self.images.index(cur)
+                    try:
+                        self._update_nav_slider()
+                    except Exception:
+                        pass
+                else:
+                    # Nessuna immagine a schermo: si mostra il primo
+                    # (in ordine di elenco) dei file tornati
+                    self.current_index = min(
+                        self.images.index(o) for o in tornati
+                        if o in self.images)
+                    self._show_image()
+            return
         elif action[0] == "moved_browser":
             _, orig, dest = action
             if os.path.isfile(dest):
