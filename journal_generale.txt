@@ -2594,6 +2594,25 @@ preset con selezione, menu, trascinamento).
   Un file solo resta "moved_browser". Ctrl+Z del blocco: tutti i file
   tornano, quelli della cartella aperta rientrano nell'elenco della
   principale, l'immagine a schermo resta la stessa.
+v1.47.19 (image_sorter): Naviga e finestra principale in sincronia. Tre
+funzioni in ImageSorter, da chiamare da QUALUNQUE finestra secondaria
+che tocchi file della cartella aperta:
+  _files_moved_elsewhere(paths, count)  file usciti (count=False per
+                                        cestino/taglia, come _do_trash)
+  _files_came_back(paths, count)        file tornati (annullamenti)
+  _files_renamed([(vecchio, nuovo)])    nomi cambiati, sul posto
+Collegate in Naviga a: cestino (selezione, menu/CANC su thread — la
+chiamata sta in _done, thread principale —, anteprima), Taglia
+(_clipboard_set, i file vanno subito in CUT_STAGING_DIR), rinomina dal
+popup e in serie. Collegate ai ripristini: Storico
+(_history_refresh_windows) e menu contestuale (_ripristina_file).
+Storico: "cut_staged" era offerto come annullabile ma _history_do_undo
+non aveva il ramo (non faceva nulla): aggiunto.
+NON coperti: spostamento/rinomina/cestino di una CARTELLA che e' (o
+contiene) quella aperta nella principale; file AGGIUNTI alla cartella
+(Incolla) non entrano nell'elenco della principale.
+_refresh_after_rename (barra azioni di Naviga) ricarica da disco e
+rimetterebbe in elenco i file saltati: lasciato com'e', da rivedere.
 
 ===========================================================================
 COME RIPARTIRE IN UNA NUOVA SESSIONE

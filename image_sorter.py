@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Image Sorter
 # Python 3.8+ / tkinter / Linux
-VERSION = "1.47.18"
+VERSION = "1.47.19"
 #
 # Struttura classi:
 #   DuplicateFinder     — ricerca doppioni (3 tab: SHA256, rapida, A vs B)
@@ -12893,6 +12893,7 @@ class FolderBrowser:
                 parent=self.win):
             return
         trashed, errors = 0, []
+        andati = []
         for fp in files:
             if os.path.isfile(fp):
                 dest = move_to_transit(fp, self.sorter.config)
@@ -12900,9 +12901,12 @@ class FolderBrowser:
                     append_history({"action": "trashed_transit", "files": [fp],
                                     "dest": dest, "note": "browser: selezionati"})
                     trashed += 1
+                    andati.append(fp)
                 else:
                     errors.append(os.path.basename(fp))
         self._sel_clear()
+        # La principale non deve restare su un file cestinato da qui
+        self.sorter._files_moved_elsewhere(andati, count=False)
         if self._current_folder:
             self._load_thumbnails(self._current_folder)
         msg = f"{trashed} file cestinati"
@@ -12926,15 +12930,19 @@ class FolderBrowser:
         qualche parte."""
         if mode == "cut":
             _staged = []
+            _tagliati = []
             for fp in files:
                 dest = move_to_cut_staging(fp)
                 if dest:
                     append_history({"action": "cut_staged", "files": [fp],
                                     "dest": dest})
                     _staged.append(dest)
+                    _tagliati.append(fp)
                 else:
                     _staged.append(fp)   # non spostato: fallback al percorso originale
             files = _staged
+            # Tagliati = gia' usciti dalla cartella: via anche dalla principale
+            self.sorter._files_moved_elsewhere(_tagliati, count=False)
             if self._current_folder:
                 self._load_thumbnails(self._current_folder)
         _used_xclip = _os_clipboard_set_files(self.win, files, cut=(mode == "cut"))
@@ -13072,6 +13080,7 @@ class FolderBrowser:
 
         def _do_trash():
             trashed, errors = 0, []
+            andati = []
             for i, fp in enumerate(targets):
                 if os.path.isfile(fp):
                     dest = move_to_transit(fp, self.sorter.config)
@@ -13079,6 +13088,7 @@ class FolderBrowser:
                         append_history({"action": "trashed_transit", "files": [fp],
                                         "dest": dest, "note": "browser: menu contestuale"})
                         trashed += 1
+                        andati.append(fp)
                         self._selected_files.discard(fp)
                     else:
                         errors.append(os.path.basename(fp))
@@ -13087,6 +13097,8 @@ class FolderBrowser:
                     self.win.after(0, lambda d=trashed, t=n:
                         self._status_msg(f"{d}/{t}...", MUTED_COLOR))
             def _done():
+                # Qui si e' di nuovo sul thread principale
+                self.sorter._files_moved_elsewhere(andati, count=False)
                 if self._current_folder:
                     self._load_thumbnails(self._current_folder)
                 self._update_sel_bar()
@@ -14077,6 +14089,7 @@ class FolderBrowser:
                                 "dests": [n for o, n in pairs],
                                 "dest":  "",
                                 "note":  f"{len(pairs)} file rinominati"})
+                self.sorter._files_renamed(pairs)
                 try:
                     _cfg = self.sorter.config
                     _cfg["rename_template"] = tpl_var.get()
@@ -15212,6 +15225,7 @@ class FolderBrowser:
         if dest:
             append_history({"action": "trashed_transit", "files": [filepath],
                             "dest": dest, "note": "browser: anteprima"})
+            self.sorter._files_moved_elsewhere([filepath], count=False)
             self._status_msg(tk_safe(f"Cestinato: {fname}"), SUCCESS)
             if self._current_folder:
                 self._load_thumbnails(self._current_folder)
@@ -15280,6 +15294,7 @@ class FolderBrowser:
                 if _METADATA_STORE_AVAILABLE:
                     metadata_store.rename_path(filepath, new_path)
                 self._preview_follow_rename(filepath, new_path)
+                self.sorter._files_renamed([(filepath, new_path)])
                 win.destroy()
                 if self._current_folder:
                     self._load_thumbnails(self._current_folder)
@@ -22667,7 +22682,11 @@ class SettingsDialog:
         dest   = entry.get("dest",  "")
         done, errors = 0, []
 
-        if action in ("moved", "moved_browser", "moved_timeline", "trashed_transit"):
+        # "cut_staged" (file tagliato, in attesa nella cartella dedicata)
+        # ha la stessa forma: mancava qui, e in Storico il suo "Annulla"
+        # non faceva nulla pur essendo offerto.
+        if action in ("moved", "moved_browser", "moved_timeline",
+                      "trashed_transit", "cut_staged"):
             if files and dest and os.path.isfile(dest):
                 try:
                     os.makedirs(os.path.dirname(files[0]), exist_ok=True)
@@ -22802,6 +22821,10 @@ class SettingsDialog:
         if fb and hasattr(fb, "win") and fb.win.winfo_exists() and fb._current_folder:
             self.sorter.root.after(200, lambda:
                 fb._load_thumbnails(fb._current_folder))
+        # Anche l'elenco della principale: un nome ripristinato si
+        # aggiorna sul posto, un file tornato nella cartella rientra.
+        self.sorter._files_renamed([(old_path, new_path)])
+        self.sorter._files_came_back([new_path])
 
     def _history_undo_entry(self, entry, idx, frame, lang, row_widget=None):
         """Annulla una singola entry: segna la riga come annullata senza ripopolare."""
@@ -24257,10 +24280,11 @@ class ImageSorter:
         self._flash_key(key)
         return dest_path
 
-    def _files_moved_elsewhere(self, paths):
+    def _files_moved_elsewhere(self, paths, count=True):
         """File spostati da un'altra finestra (Naviga): li toglie
         dall'elenco della principale e, se fra loro c'era quello mostrato,
-        passa al successivo.
+        passa al successivo. count=False per cestino e taglia, che non
+        contano fra gli "spostati" (come _do_trash).
 
         Con Naviga aperto un tasto preset sposta la selezione di Naviga,
         che all'apertura e' proprio l'immagine mostrata qui: il file
@@ -24278,7 +24302,8 @@ class ImageSorter:
         # Sul posto, come i pop() di _move_to: stessa lista, stesso oggetto
         self.images[:]  = [p for p in self.images if p not in gone]
         self.skipped[:] = [p for p in self.skipped if p not in gone]
-        self.moved_count += n
+        if count:
+            self.moved_count += n
         self.current_index = max(0, idx - prima)
         if cur not in gone:
             # L'immagine mostrata resta: cambia solo la sua posizione
@@ -24295,6 +24320,60 @@ class ImageSorter:
             crop_ov._after_file_removed()
             return
         self._show_image()
+
+    def _files_came_back(self, paths, count=False):
+        """Contrario di _files_moved_elsewhere: file tornati nella
+        cartella aperta (annullamento da Ctrl+Z o da Storico) rientrano
+        nell'elenco della principale. L'immagine a schermo resta la
+        stessa; se non ce n'era nessuna si mostra il primo dei tornati.
+        Ritorna quanti sono rientrati."""
+        src = os.path.normpath(self.source_folder or "")
+        cand = [p for p in paths
+                if src and p not in self.images and p not in self.skipped
+                and os.path.normpath(os.path.dirname(p)) == src
+                and os.path.isfile(p)]
+        if not cand:
+            return 0
+        # Solo quelli che l'elenco mostrerebbe coi filtri attuali
+        try:
+            visibili = set(self._load_images())
+        except Exception:
+            visibili = set(cand)
+        cand = [p for p in cand if p in visibili]
+        if not cand:
+            return 0
+        cur = self._current_file()
+        for p in cand:
+            self.images.insert(self._find_insert_index(p), p)
+        if count:
+            self.moved_count -= len(cand)
+        if cur in self.images:
+            self.current_index = self.images.index(cur)
+            try:
+                self._update_nav_slider()
+            except Exception:
+                pass
+        elif cur is None:
+            self.current_index = min(self.images.index(p) for p in cand)
+            self._show_image()
+        return len(cand)
+
+    def _files_renamed(self, pairs):
+        """File rinominati da un'altra finestra (Naviga): aggiorna i
+        percorsi nell'elenco della principale, sul posto e senza cambiare
+        immagine. Se quello a schermo ha cambiato nome lo si ridisegna
+        (titolo e nome file). pairs: [(vecchio, nuovo), ...]."""
+        nuovo = dict(pairs)
+        if not any(o in nuovo for o in self.images + self.skipped):
+            return
+        cur = self._current_file()
+        self.images[:]  = [nuovo.get(p, p) for p in self.images]
+        self.skipped[:] = [nuovo.get(p, p) for p in self.skipped]
+        vecchi_nuovi = set(nuovo) | set(nuovo.values())
+        for k in [k for k in _thumb_cache if k[0] in vecchi_nuovi]:
+            _thumb_cache.pop(k, None)
+        if cur in nuovo:
+            self.root.after(50, self._show_image)
 
     def _move_to_preset(self, key, preset_name):
         """Clicca un tasto di qualsiasi colonna: attiva quel preset (se non lo e')
@@ -25917,31 +25996,8 @@ class ImageSorter:
                 self.root.after(100, lambda:
                     fb._load_thumbnails(fb._current_folder))
             # Quelli della cartella aperta tornano nell'elenco della
-            # principale (vedi _files_moved_elsewhere); l'immagine a
-            # schermo resta la stessa, se ce n'era una.
-            cur = self._current_file()
-            src = os.path.normpath(self.source_folder or "")
-            rientrati = 0
-            for orig in tornati:
-                if (orig not in self.images and src
-                        and os.path.normpath(os.path.dirname(orig)) == src):
-                    self.images.insert(self._find_insert_index(orig), orig)
-                    rientrati += 1
-            if rientrati:
-                self.moved_count -= rientrati
-                if cur in self.images:
-                    self.current_index = self.images.index(cur)
-                    try:
-                        self._update_nav_slider()
-                    except Exception:
-                        pass
-                else:
-                    # Nessuna immagine a schermo: si mostra il primo
-                    # (in ordine di elenco) dei file tornati
-                    self.current_index = min(
-                        self.images.index(o) for o in tornati
-                        if o in self.images)
-                    self._show_image()
+            # principale; l'immagine a schermo resta la stessa.
+            self._files_came_back(tornati, count=True)
             return
         elif action[0] == "moved_browser":
             _, orig, dest = action
@@ -26509,6 +26565,13 @@ class ImageSorter:
                     errors.append(str(ex))
 
         if done:
+            # Elenco della principale: nomi ripristinati aggiornati sul
+            # posto, file tornati nella cartella aperta di nuovo in lista.
+            if action == "renamed_batch":
+                self._files_renamed(
+                    [(d, o) for o, d in zip(files, entry.get("dests") or [])
+                     if d and os.path.isfile(o) and not os.path.exists(d)])
+            self._files_came_back([f for f in files if isinstance(f, str)])
             # Rimuovi entry dallo storico e la sua miniatura associata:
             # a differenza di _history_undo_entry/_history_clear (che la
             # cancellano sempre), qui mancava e la miniatura restava
