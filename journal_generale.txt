@@ -2560,6 +2560,11 @@ la destinazione non e' raggiungibile, grigio "(nessuna destinazione)".
 Percorso lungo accorciato da sinistra con "…/" (_fit_path, misura in
 pixel col font della riga). _soft_refresh_columns la riscrive se il
 mouse e' fermo su un tasto mentre la destinazione cambia.
+v1.47.15 (image_sorter): finestra Deck, allineamenti. I tasti stanno 3 px
+DENTRO la loro colonna (1 px di bordo colonna + 2 px di margine tasto):
+intestazione, navigazione e riga del percorso sporgevano di quei 3 px
+per lato. Ora rientrano di KEY_INSET e i bordi coincidono al pixel.
+Tendina "nsew": alta quanto il pallino (era 1 px piu' bassa).
 
 ===========================================================================
 COME RIPARTIRE IN UNA NUOVA SESSIONE

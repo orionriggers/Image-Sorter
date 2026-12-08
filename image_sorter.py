@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Image Sorter
 # Python 3.8+ / tkinter / Linux
-VERSION = "1.47.14"
+VERSION = "1.47.15"
 #
 # Struttura classi:
 #   DuplicateFinder     — ricerca doppioni (3 tab: SHA256, rapida, A vs B)
@@ -15556,6 +15556,11 @@ class KeypadPopup:
     # Riga in fondo col percorso del tasto sotto il mouse: altezza sempre
     # riservata, cosi' la finestra non cambia misura quando si riempie.
     PATH_ROW_H = 20
+    # Di quanto i tasti stanno DENTRO la loro colonna: 1 px di bordo della
+    # colonna + 2 px di margine del tasto. Intestazione, navigazione e riga
+    # del percorso rientrano della stessa misura, cosi' i loro bordi
+    # cadono esattamente su quelli dei tasti (prima sporgevano di 3 px).
+    KEY_INSET = 3
     DUP_MARKS = "\u25c6\u25b2\u25a0\u25cf\u2605\u25bc\u2666\u2665"
 
     def __init__(self, parent, sorter):
@@ -15649,7 +15654,8 @@ class KeypadPopup:
         for ci in range(ncols):
             hdr = tk.Frame(w, bg=BG_COLOR)
             hdr.grid(row=0, column=ci, sticky="ew",
-                     padx=(4 if ci==0 else 2, 4 if ci==ncols-1 else 2),
+                     padx=((4 if ci==0 else 2) + self.KEY_INSET,
+                           (4 if ci==ncols-1 else 2) + self.KEY_INSET),
                      pady=(3,2))
             hdr.columnconfigure(1, weight=1)
             dot = tk.Button(hdr, text="\u25cf", width=2,
@@ -15677,7 +15683,8 @@ class KeypadPopup:
             om["menu"].config(font=("TkFixedFont", 9),
                               bg=PANEL_COLOR, fg=TEXT_COLOR,
                               activebackground=HIGHLIGHT, activeforeground="white")
-            om.grid(row=0, column=1, sticky="ew", ipady=1)
+            # "nsew": alta quanto il pallino (prima 1 px in meno)
+            om.grid(row=0, column=1, sticky="nsew", ipady=1)
             om.bind("<Button-3>",
                     lambda e, c=ci: self._rename_col_preset(c))
             _tooltip(om, _tooltip_tr("Tasto destro: rinomina il preset"))
@@ -16014,6 +16021,9 @@ class KeypadPopup:
         self._apply_dup_marks()
 
         # ---- Riga 3: navigazione, un bottone per colonna ----
+        # Margini aumentati di KEY_INSET: bordi allineati ai tasti sopra.
+        NAV_OUT = PAD_OUT + self.KEY_INSET
+        NAV_IN  = PAD_IN + self.KEY_INSET
         # Con tre colonne ci stanno INDIETRO / SALTA / CANC. Ogni colonna
         # in piu' libera spazio per un'altra azione sul file corrente,
         # invece di lasciare la riga mezza vuota.
@@ -16032,8 +16042,8 @@ class KeypadPopup:
                           activebackground=HIGHLIGHT,
                           command=cmd).grid(
                           row=3, column=ci, sticky="ew",
-                          padx=(PAD_OUT if ci == 0 else PAD_IN,
-                                PAD_OUT if ci == ncols-1 else PAD_IN),
+                          padx=(NAV_OUT if ci == 0 else NAV_IN,
+                                NAV_OUT if ci == ncols-1 else NAV_IN),
                           pady=(PAD_IN, PAD_OUT),
                           ipady=self.BTN_IPAD)
         elif ncols == 2:
@@ -16042,21 +16052,21 @@ class KeypadPopup:
                       activebackground=HIGHLIGHT,
                       command=self._then_main(self.sorter._go_back)).grid(
                       row=3, column=0, sticky="ew",
-                      padx=(PAD_OUT, PAD_IN), pady=(PAD_IN, PAD_IN),
+                      padx=(NAV_OUT, NAV_IN), pady=(PAD_IN, PAD_IN),
                       ipady=self.BTN_IPAD)
             tk.Button(w, text="SALTA >", font=("TkFixedFont", 9, "bold"),
                       bg=WARNING, fg="white", relief="flat",
                       activebackground=HIGHLIGHT,
                       command=self._then_main(self.sorter._skip)).grid(
                       row=3, column=1, sticky="ew",
-                      padx=(PAD_IN, PAD_OUT), pady=(PAD_IN, PAD_IN),
+                      padx=(NAV_IN, NAV_OUT), pady=(PAD_IN, PAD_IN),
                       ipady=self.BTN_IPAD)
             tk.Button(w, text="CANC", font=("TkFixedFont", 9, "bold"),
                       bg="#c0392b", fg="white", relief="flat",
                       activebackground=HIGHLIGHT,
                       command=self._then_main(self._delete_current)).grid(
                       row=4, column=0, columnspan=2, sticky="ew",
-                      padx=PAD_OUT, pady=(PAD_IN, PAD_OUT),
+                      padx=NAV_OUT, pady=(PAD_IN, PAD_OUT),
                       ipady=self.BTN_IPAD)
             w.rowconfigure(4, weight=0)
         else:  # ncols == 1
@@ -16069,7 +16079,7 @@ class KeypadPopup:
                           activebackground=HIGHLIGHT,
                           command=cmd).grid(
                           row=3+ri, column=0, sticky="ew",
-                          padx=PAD_OUT,
+                          padx=NAV_OUT,
                           pady=(PAD_IN, PAD_OUT if ri == 2 else PAD_IN),
                           ipady=self.BTN_IPAD)
                 w.rowconfigure(3+ri, weight=0)
@@ -16080,7 +16090,7 @@ class KeypadPopup:
         w.rowconfigure(6, weight=0)
         pf = tk.Frame(w, bg=BG_COLOR, height=self.PATH_ROW_H)
         pf.grid(row=6, column=0, columnspan=max(1, ncols), sticky="ew",
-                padx=PAD_OUT, pady=(0, PAD_IN))
+                padx=NAV_OUT, pady=(0, PAD_IN))
         pf.pack_propagate(False)
         self._path_lbl = tk.Label(pf, text="", anchor="w",
                                   font=("TkFixedFont", 8),
