@@ -2631,6 +2631,26 @@ sono stati generati a mano. Il comportamento col fuoco vero (Deck
 topmost, tre monitor) va confermato da Carlo.
 Timeline ha lo stesso schema ("se ha file selezionati vince lei") e NON
 e' stata toccata.
+v1.47.21 (image_sorter; timeline 1.47.4):
+- Conferma prima di spostare una CARTELLA intera con un tasto preset
+  (ramo cartella di _move_to, _hud_yesno sopra Naviga, con nome, numero
+  di elementi e destinazione). Per i file nessuna conferma.
+- Timeline: verificato, aveva gli stessi due difetti di Naviga (la sua
+  selezione vinceva sempre; i suoi spostamenti non aggiornavano l'elenco
+  della principale). Ora _last_work_window ha anche "timeline"
+  (_track_timeline_focus, legato da image_sorter dopo
+  _open_deep_browser). In timeline.py DeepBrowser._tell_main avvisa la
+  principale da _move_item, _trash_items, rinomina, Taglia.
+  _move_to_preset_file (tasti numerici dentro Timeline) passa da
+  _files_moved_elsewhere. Ctrl+Z di moved_timeline(_batch) rimette i
+  file in elenco. Suono "move" per il blocco spostato col tasto preset.
+INSEGNAMENTO PER I TEST: timeline.py fa "from image_sorter import ...".
+Se il test importa image_sorter come modulo, l'import circolare fallisce
+e Timeline parte in modalita' standalone (NameError su get_keypad_cols).
+Per provare Timeline il programma va avviato come __main__
+(runpy.run_path) agganciando il test a tk.Misc.mainloop; l'istanza si
+trova con gc, i globali con type(app).__init__.__globals__. La
+scansione di Timeline non parte da sola: serve _start_scan().
 
 ===========================================================================
 COME RIPARTIRE IN UNA NUOVA SESSIONE

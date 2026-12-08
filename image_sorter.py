@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Image Sorter
 # Python 3.8+ / tkinter / Linux
-VERSION = "1.47.20"
+VERSION = "1.47.21"
 #
 # Struttura classi:
 #   DuplicateFinder     — ricerca doppioni (3 tab: SHA256, rapida, A vs B)
@@ -23268,7 +23268,7 @@ class ImageSorter:
         self._unlocked_private = set()  # si azzera ad ogni riavvio
         threading.Thread(target=_init_sounds, daemon=True).start()
         self.folder_browser          = None
-        # Ultima finestra di LAVORO usata, "main" o "naviga": decide su
+        # Ultima finestra di LAVORO usata, "main", "naviga" o "timeline": decide su
         # cosa agisce un tasto preset quando sono aperte entrambe (vedi
         # _move_to). La aggiornano i <FocusIn> delle due finestre; Deck a
         # schermo e Deck fisico non la cambiano.
@@ -24293,10 +24293,9 @@ class ImageSorter:
                             "files": [filepath],
                             "dest": dest_path,
                             "note": os.path.basename(dest_dir)})
-        # Rimuovi dalla lista images se presente
-        if filepath in self.images:
-            self.images.remove(filepath)
-            self.moved_count += 1
+        # Via dall'elenco; se era l'immagine a schermo si passa alla
+        # successiva (prima restava a schermo un file sparito)
+        self._files_moved_elsewhere([filepath])
         self._flash_key(key)
         return dest_path
 
@@ -25701,6 +25700,20 @@ class ImageSorter:
                 self._prompt_empty_preset(key)
                 return
             if self.folder_browser and self.folder_browser.win.winfo_exists():
+                # Una cartella intera parte con un tasto solo: conferma
+                # (richiesta di Carlo). Dialogo breve, grab ammesso.
+                try:
+                    _n = len(os.listdir(sel_folder))
+                except OSError:
+                    _n = 0
+                if not self._hud_yesno(
+                        "Sposta cartella",
+                        f"Spostare l'intera cartella?\n\n"
+                        f"{tk_safe(os.path.basename(sel_folder))}"
+                        f"  ({_n} elementi)\n\nin:\n{tk_safe(dest_dir)}",
+                        yes_label="Sposta", no_label="Annulla",
+                        parent=self.folder_browser.win):
+                    return
                 self.folder_browser._move_folder_to(sel_folder, dest_dir,
                     self.labels.get(key, {}).get("label", key))
             else:
@@ -25727,12 +25740,19 @@ class ImageSorter:
             return
 
         # Se la Timeline è aperta con file selezionati, usa la sua logica nativa
+        # Stessa regola di Naviga: solo se Timeline e' l'ultima finestra
+        # in cui si e' lavorato (prima vinceva sempre, stesso difetto).
         db = getattr(self, '_deep_browser_instance', None)
-        if (db and hasattr(db, 'win') and db.win.winfo_exists()
+        if (getattr(self, "_last_work_window", "main") == "timeline"
+                and db and hasattr(db, 'win') and db.win.winfo_exists()
                 and hasattr(db, '_selected') and db._selected):
             dest_dir = self._dest_path(key)
             if dest_dir and dest_dir.strip():
+                _sel = list(db._selected)
                 db._move_selected_to(dest_dir)
+                # Un suono per tutto il blocco (mancava)
+                if any(not os.path.exists(p) for p in _sel):
+                    play_sound("move")
             return
 
         filepath = self._current_file()
@@ -26075,6 +26095,7 @@ class ImageSorter:
                         item = next((i for i in db.items if i["path"] == dest), None)
                         if item:
                             db._mark_restored(item, orig)
+                    self._files_came_back([orig], count=True)
                 except Exception: pass
             return
         elif action[0] == "moved_timeline_batch":
@@ -26100,6 +26121,7 @@ class ImageSorter:
                 self._show_toast(
                     f"Annullati: {restored} file",
                     color=WARNING, duration=1500)
+                self._files_came_back([o for o, d in batch], count=True)
             return
         elif action[0] == "skipped":
             _, orig = action
@@ -28722,6 +28744,21 @@ class ImageSorter:
 
     # --- navigazione sorgente ------------------------------------------------
 
+    def _track_timeline_focus(self):
+        """Timeline appena aperta: diventa la finestra di lavoro attiva e
+        da qui segue il fuoco (vedi _last_work_window). Legato da qui e
+        non dentro timeline.py: e' una regola della principale."""
+        db = getattr(self, "_deep_browser_instance", None)
+        try:
+            if db and db.win.winfo_exists():
+                self._last_work_window = "timeline"
+                db.win.bind(
+                    "<FocusIn>",
+                    lambda e: setattr(self, "_last_work_window", "timeline"),
+                    add="+")
+        except Exception:
+            pass
+
     def _open_timeline_on(self, path):
         """Apre la Timeline scansionando una cartella specifica."""
         db = getattr(self, "_deep_browser_instance", None)
@@ -28738,6 +28775,7 @@ class ImageSorter:
             self.root, sorter=self,
             initial_dirs=[path],
             browse_fn=browse_folder_hud)
+        self._track_timeline_focus()
 
     def _open_map_single(self, filepath):
         """Apre la mappa folium per il file corrente (se ha GPS)."""
@@ -28782,6 +28820,7 @@ class ImageSorter:
             self.root, sorter=self,
             initial_dirs=initial or None,
             browse_fn=browse_folder_hud)
+        self._track_timeline_focus()
 
     def _open_new_source(self):
         """Bottone Naviga: apre se chiuso; se gia' aperto, la porta in

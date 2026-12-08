@@ -1,5 +1,5 @@
 # timeline.py — Timeline, mappa GPS, scansione ricorsiva
-VERSION = "1.47.3"
+VERSION = "1.47.4"
 # Visualizzazione profonda: scansione ricorsiva, timeline per data/luogo, mappa GPS
 # Dipendenze: reverse_geocode, folium (pip install reverse-geocode folium)
 
@@ -2227,14 +2227,18 @@ class DeepBrowser:
         if mode == "cut":
             from image_sorter import move_to_cut_staging as _mcs, append_history as _ah
             _staged = []
+            _tagliati = []
             for fp in files:
                 dest = _mcs(fp)
                 if dest:
                     _ah({"action": "cut_staged", "files": [fp], "dest": dest})
                     _staged.append(dest)
+                    _tagliati.append(fp)
                 else:
                     _staged.append(fp)
             files = _staged
+            # Tagliati = gia' usciti dalla cartella
+            self._tell_main("_files_moved_elsewhere", _tagliati, False)
             self._start_scan()
         _used_xclip = _os_clipboard_set_files(self.win, files, cut=(mode == "cut"))
         verb = "Copiati" if mode == "copy" else "Tagliati"
@@ -2287,6 +2291,9 @@ class DeepBrowser:
                 pairs.append((src_path, dst_path))
             except Exception as ex:
                 errors.append(str(ex))
+        if pairs and is_cut:
+            self._tell_main("_files_moved_elsewhere",
+                            [o for o, d in pairs], False)
         if pairs:
             try:
                 from image_sorter import append_history as _ah
@@ -3497,6 +3504,7 @@ class DeepBrowser:
                 os.rename(old_path, new_path)
                 if _METADATA_STORE_AVAILABLE:
                     metadata_store.rename_path(old_path, new_path)
+                self._tell_main("_files_renamed", [(old_path, new_path)])
                 item["path"] = new_path
                 # Aggiorna label nella cella
                 cell = item.get("_cell")
@@ -3668,6 +3676,10 @@ class DeepBrowser:
                 done.append(item)
             except Exception as ex:
                 errors.append(f"{os.path.basename(path)}: {ex}")
+        # Cestinati: via anche dall'elenco della principale (False = non
+        # contano fra gli "spostati")
+        self._tell_main("_files_moved_elsewhere",
+                        [i.get("path", "") for i in done], False)
         # Rimuovi celle dopo il loop (non durante)
         self.win.after(0, lambda d=done: [self._remove_cell(i) for i in d])
         if errors:
@@ -3676,6 +3688,19 @@ class DeepBrowser:
 
     def _trash_item(self, item):
         self._trash_items([item])
+
+    def _tell_main(self, metodo, *args):
+        """Avvisa la finestra principale che dei file della sua cartella
+        sono stati spostati, cestinati o rinominati da qui (metodi
+        ImageSorter._files_moved_elsewhere / _files_renamed): senza, il
+        suo elenco restava indietro e poteva mostrare un file sparito.
+        Silenziosa se la principale non c'e' o non ha il metodo."""
+        f = getattr(self.sorter, metodo, None) if self.sorter else None
+        if f:
+            try:
+                f(*args)
+            except Exception:
+                pass
 
     def _move_item(self, item, dest_dir, skip_history=False):
         try:
@@ -3690,6 +3715,7 @@ class DeepBrowser:
             shutil.move(orig_path, dst)
             if _METADATA_STORE_AVAILABLE:
                 metadata_store.rename_path(orig_path, dst)
+            self._tell_main("_files_moved_elsewhere", [orig_path])
             # Registra in history solo se non è parte di un batch
             if self.sorter and not skip_history:
                 self.sorter.history.append(("moved_timeline", orig_path, dst))
