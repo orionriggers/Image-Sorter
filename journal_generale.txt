@@ -2539,6 +2539,18 @@ INSEGNAMENTO: rinominare una chiave con d[new] = d.pop(old) la sposta
 in FONDO al dizionario. Per i preset l'ordine conta (elenco, colore per
 indice in preset_color): la vecchia rinomina cambiava posto e colore al
 preset. Ora rename_preset_in_config ricostruisce il dizionario in ordine.
+v1.47.13 (image_sorter): finestra Deck, tre ritocchi.
+- Tendine: preset non mostrati in nessuna colonna in azzurro con "+ "
+  davanti, quelli gia' aperti in grigio (_paint_menus, da _build_header
+  e da _soft_refresh_columns). L'etichetta della voce cambia, il valore
+  no (lo tiene _setit): i nomi veri stanno in _menu_names, mai rileggerli
+  dall'etichetta.
+- Tasti con la stessa cartella di destinazione fra le colonne mostrate:
+  simbolo davanti all'etichetta, uno per gruppo (DUP_MARKS, _dup_marks
+  su _key_paths con normpath). Il testo dei tasti lo scrive SOLO
+  _apply_dup_marks, partendo da _key_texts (testo senza simbolo).
+- Tasto 0 piu' alto (BTN0_IPAD = 10, era 2): i nove sopra si dividono
+  lo spazio che resta.
 
 ===========================================================================
 COME RIPARTIRE IN UNA NUOVA SESSIONE

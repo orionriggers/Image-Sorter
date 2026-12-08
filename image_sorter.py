@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Image Sorter
 # Python 3.8+ / tkinter / Linux
-VERSION = "1.47.12"
+VERSION = "1.47.13"
 #
 # Struttura classi:
 #   DuplicateFinder     — ricerca doppioni (3 tab: SHA256, rapida, A vs B)
@@ -15546,6 +15546,14 @@ class KeypadPopup:
     - Tasto INDIETRO / SALTA / CANC in fondo
     """
     BTN_IPAD = 7
+    # Tasto 0 (l'ultimo in basso, largo quanto la colonna): altezza fissa,
+    # un po' piu' alta di prima (era 2); i nove tasti sopra si dividono lo
+    # spazio che resta, quindi diventano un po' piu' bassi.
+    BTN0_IPAD = 10
+    # Simboli per i tasti con la stessa cartella di destinazione fra le
+    # colonne mostrate: un simbolo per ogni gruppo, cosi' si vede chi va
+    # con chi. Oltre l'ultimo si ricomincia dal primo.
+    DUP_MARKS = "\u25c6\u25b2\u25a0\u25cf\u2605\u25bc\u2666\u2665"
 
     def __init__(self, parent, sorter):
         self.sorter     = sorter
@@ -15634,6 +15642,7 @@ class KeypadPopup:
         self._col_presets = self._load_col_presets(ncols)
         self._col_vars = []
         self._hdr_widgets = {}   # {col_index: (pallino, tendina)}
+        self._menu_names = preset_names   # voci delle tendine, in ordine
         for ci in range(ncols):
             hdr = tk.Frame(w, bg=BG_COLOR)
             hdr.grid(row=0, column=ci, sticky="ew",
@@ -15671,6 +15680,27 @@ class KeypadPopup:
             _tooltip(om, _tooltip_tr("Tasto destro: rinomina il preset"))
             self._hdr_widgets[ci] = (dot, om)
             self._paint_header(ci)
+        self._paint_menus()
+
+    def _paint_menus(self):
+        """Nelle tendine, distingue i preset non ancora mostrati in nessuna
+        colonna (azzurro, con un segno davanti) da quelli gia' aperti
+        (grigio spento): si vede subito cosa resta da scegliere."""
+        aperti = set(self._col_presets)
+        for _dot, om in self._hdr_widgets.values():
+            try:
+                menu = om["menu"]
+                last = menu.index("end")
+                if last is None:
+                    continue
+                for i in range(min(last + 1, len(self._menu_names))):
+                    nome = self._menu_names[i]
+                    libero = nome not in aperti
+                    menu.entryconfig(
+                        i, label=("+ " if libero else "  ") + nome,
+                        foreground=HUD_CYAN if libero else MUTED_COLOR)
+            except Exception:
+                pass
 
     def _rename_col_preset(self, ci):
         """Tasto destro sul nome (tendina) della colonna `ci`: rinomina
@@ -15863,6 +15893,7 @@ class KeypadPopup:
         self._col_wraps  = {}   # {col_index: (frame, pname)} — bordo attivo senza rebuild
         self._key_btns   = {}   # {(col_index, key): button} — testo/etichetta senza rebuild
         self._key_paths  = {}   # {(col_index, key): percorso destinazione}
+        self._key_texts  = {}   # {(col_index, key): testo senza simbolo}
 
         # Aggiorna sempre i pesi delle 3 colonne (ncols puo' cambiare da PresetSelector)
         for ci in range(3):
@@ -15937,7 +15968,8 @@ class KeypadPopup:
                     if k == "0":
                         # Riga 0: altezza ridotta, non si espande verticalmente
                         btn.grid(row=ri, column=gi, columnspan=colspan,
-                                 sticky="ew", padx=2, pady=2, ipady=2)
+                                 sticky="ew", padx=2, pady=2,
+                                 ipady=self.BTN0_IPAD)
                         grid.rowconfigure(ri, weight=0, uniform="")
                     else:
                         btn.grid(row=ri, column=gi, columnspan=colspan,
@@ -15965,7 +15997,9 @@ class KeypadPopup:
                     self._key_btns[(ci, k)] = btn
                     self._key_paths[(ci, k)] = (resolve_path(slots[k])
                                                 if has_dest else "")
+                    self._key_texts[(ci, k)] = lbl if lbl else k
                 ri += 1
+        self._apply_dup_marks()
 
         # ---- Riga 3: navigazione, un bottone per colonna ----
         # Con tre colonne ci stanno INDIETRO / SALTA / CANC. Ogni colonna
@@ -16098,7 +16132,9 @@ class KeypadPopup:
                         return False
                     has_dest = bool(slots[k].get('path', '').strip())
                     lbl = slots[k].get('label', '') if has_dest else ''
-                    btn.config(text=lbl if lbl else k)
+                    # Il testo lo scrive _apply_dup_marks qui sotto, in un
+                    # colpo solo e col simbolo di destinazione doppia.
+                    self._key_texts[(ci, k)] = lbl if lbl else k
                     # Il percorso puo' essere cambiato anche senza rebuild
                     # (preset diverso assegnato alla colonna, destinazione
                     # riconfigurata): va riallineato o il controllo di
@@ -16108,10 +16144,49 @@ class KeypadPopup:
                     if is_active:
                         new_badges[k] = btn
             self.badge_btns = new_badges
+            self._apply_dup_marks()
+            self._paint_menus()
             self._check_dest_availability()
             return True
         except Exception:
             return False
+
+    def _dup_marks(self):
+        """{(colonna, tasto): simbolo} per i tasti la cui cartella di
+        destinazione e' la stessa di un altro tasto fra le colonne mostrate
+        in questo momento. Ogni gruppo ha il suo simbolo, assegnato
+        nell'ordine in cui si incontra (colonna, poi tasto)."""
+        gruppi = {}
+        for (ci, k), path in sorted(
+                getattr(self, "_key_paths", {}).items(),
+                key=lambda it: (it[0][0], KEYS.index(it[0][1]))):
+            if path:
+                gruppi.setdefault(os.path.normpath(path), []).append((ci, k))
+        marks = {}
+        n = 0
+        for membri in gruppi.values():
+            if len(membri) > 1:
+                sym = self.DUP_MARKS[n % len(self.DUP_MARKS)]
+                n += 1
+                for chiave in membri:
+                    marks[chiave] = sym
+        return marks
+
+    def _apply_dup_marks(self):
+        """Scrive il testo di ogni tasto, col simbolo davanti se la sua
+        destinazione e' doppia (vedi _dup_marks). Il simbolo sta nel testo
+        del bottone, non in un widget sopra: segue da solo colori, click
+        e trascinamento."""
+        marks = self._dup_marks()
+        for chiave, btn in getattr(self, "_key_btns", {}).items():
+            base = getattr(self, "_key_texts", {}).get(chiave, chiave[1])
+            sym = marks.get(chiave)
+            testo = f"{sym} {base}" if sym else base
+            try:
+                if btn.cget("text") != testo:
+                    btn.config(text=testo)
+            except Exception:
+                pass
 
     def refresh_labels(self):
         """Aggiorna le etichette del tastierino senza spostare la finestra.
