@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Image Sorter
 # Python 3.8+ / tkinter / Linux
-VERSION = "1.47.27"
+VERSION = "1.47.28"
 #
 # Struttura classi:
 #   DuplicateFinder     — ricerca doppioni (3 tab: SHA256, rapida, A vs B)
@@ -17004,6 +17004,21 @@ class SidebarPopup:
 # CROP OVERLAY (ritaglio direttamente sul canvas principale)
 # =============================================================================
 
+def float_over(win, parent):
+    """Finestra senza barra del titolo allo stesso livello di parent: gli
+    sta davanti e si abbassa/riduce a icona con lui, ma un altro
+    programma portato in primo piano la copre.
+
+    Tipo "splash" e non wm_overrideredirect: una finestra override sta
+    SEMPRE sopra a tutto (anche senza -topmost) e non riceve il fuoco
+    vero della tastiera. Da chiamare prima di mostrarla."""
+    win.transient(parent)
+    try:
+        win.attributes("-type", "splash")
+    except tk.TclError:
+        pass   # non X11: resta con la sua barra del titolo
+
+
 def aspect_ratio_text(w, h):
     """Rapporto fra le dimensioni in forma leggibile: "4:3" se esatto,
     "≈ 3:2" se lo sfiora (entro lo 0,5%: es. 4000x2667), altrimenti il
@@ -17097,11 +17112,13 @@ class CropOverlay:
         self._loupe_coord = None
         self._loupe_photo = None
 
-        # Popup flottante senza decorazioni WM (wm_overrideredirect) — posizione stabile
+        # Popup flottante senza barra del titolo (vedi float_over)
         self._bar = tk.Toplevel(sorter.root)
         self._bar.withdraw()
-        self._bar.wm_overrideredirect(True)      # nessuna decorazione WM
-        self._bar.attributes("-topmost", True)
+        float_over(self._bar, sorter.root)
+        # Un click sulla barra non toglie il fuoco alla principale: le
+        # frecce e le altre scorciatoie devono continuare a funzionare.
+        self._bar.wm_focusmodel("active")
         self._bar.configure(bg=HUD_CYAN)         # bordo ciano visibile
 
         inner = tk.Frame(self._bar, bg=PANEL_COLOR, padx=6, pady=5,
@@ -17272,7 +17289,7 @@ class CropOverlay:
         _lang_tw = getattr(self, 'sorter', None)
         _lang_tw = (_lang_tw.config.get('language','it') if _lang_tw else 'it')
         if _lang_tw != 'it':
-            self.win.after(80, lambda: _translate_widgets(self.win, _lang_tw))
+            self._bar.after(80, lambda: _translate_widgets(self._bar, _lang_tw))
 
         # Escape chiude il crop
         self._bar.bind("<Escape>", lambda e: self._cancel())
@@ -18299,6 +18316,10 @@ class CropOverlay:
             self.sorter._go_back()
         def _after_nav(x1=x1, y1=y1, x2=x2, y2=y2):
             if not self.sorter._crop_overlay is None: return
+            if self.sorter._resize_open():
+                # Ridimensiona aperto durante il cambio immagine
+                self._cleanup()
+                return
             self._active = True
             self.sorter._crop_overlay = self
             new_path = self.sorter._current_file()
@@ -27266,6 +27287,12 @@ class ImageSorter:
         win.focus_set()
 
     def _open_crop(self, filepath):
+        # Ritaglia e Ridimensiona mai insieme: lavorano sullo stesso file
+        # (il ritaglio tiene in memoria l'immagine di prima e, salvato
+        # dopo un ridimensionamento, lo annullerebbe) e si contendono
+        # Invio, frecce e tasti preset.
+        if self._resize_open():
+            self._resize_win.destroy()
         # Il ritaglio e' lavoro sulla principale: da qui i tasti preset
         # riguardano l'immagine ritagliata, non la selezione di Naviga.
         self._last_work_window = "main"
@@ -27323,6 +27350,11 @@ class ImageSorter:
                              color=HIGHLIGHT, duration=2500)
             return
 
+        # Mai insieme al ritaglio: vedi _open_crop.
+        crop = getattr(self, "_crop_overlay", None)
+        if crop is not None:
+            crop._cancel()
+
         # Stato "mobile": non variabili fisse, ma un dizionario che le
         # frecce possono aggiornare per far seguire il popup alla nuova
         # immagine corrente, senza dover ricreare l'intera finestra.
@@ -27344,13 +27376,12 @@ class ImageSorter:
         win.title("Ridimensiona")
         # Senza la barra grigia del window manager, come la barra del
         # ritaglio: si trascina dalla riga col titolo.
-        win.wm_overrideredirect(True)
+        float_over(win, self.root)
         win.configure(bg=BG_COLOR)
         win.resizable(False, False)
         # Niente grab_set(): rimosso di proposito anche dal dialogo
         # analogo del ritaglio ("Salva ritaglio"), perche' bloccava
         # altri programmi mentre il popup restava aperto.
-        win.attributes("-topmost", True)
         hud_apply(win)
         # Invio nella finestra principale attiva lo schermo intero: va
         # disattivato temporaneamente qui, altrimenti premere Invio nel
@@ -27642,11 +27673,9 @@ class ImageSorter:
         for _en in (w_entry, h_entry):
             _en.bind("<Return>", _invio)
             _en.bind("<KP_Enter>", _invio)
-            # Una finestra senza window manager non riceve il fuoco da
-            # sola: se l'utente arriva da un altro programma si riporta
-            # prima il fuoco a Image Sorter, altrimenti non si scrive.
+            # Il fuoco a una finestra senza barra del titolo va chiesto
             _en.bind("<Button-1>", lambda e, w=_en: (
-                self.root.focus_force(), w.focus_force()), add="+")
+                w.focus_force()), add="+")
         win.bind("<Escape>", lambda e: (win.destroy(), "break")[-1])
 
         _translate_widgets(win, self.config.get("language", "it"))
@@ -27667,7 +27696,6 @@ class ImageSorter:
         def _prendi_fuoco():
             if not w_entry.winfo_exists():
                 return
-            self.root.focus_force()
             w_entry.focus_force()
             w_entry.select_range(0, "end")
             w_entry.icursor("end")
@@ -28502,8 +28530,8 @@ class ImageSorter:
 
     def _blocked_by_resize(self):
         """True (con avviso) se e' aperto Ridimensiona: i tasti preset e
-        CANC sono sospesi. La sua finestra non ha barra del window
-        manager, quindi il fuoco vero puo' restare alla principale: i
+        CANC sono sospesi. Se il fuoco torna alla principale (click
+        sull'immagine, finestra appena aperta senza fuoco) i
         numeri scritti per le dimensioni arrivavano qui come tasti
         preset e SPOSTAVANO le immagini (segnalato da Carlo)."""
         if not self._resize_open():
@@ -29811,8 +29839,8 @@ class ImageSorter:
         if crop and getattr(crop, "_active", False):
             crop._cancel()
             return
-        # 2b. Chiudi Ridimensiona (senza window manager non riceve sempre
-        #     Esc: senza questo si chiuderebbe prima Naviga)
+        # 2b. Chiudi Ridimensiona (col fuoco sulla principale Esc arriva
+        #     qui: senza questo si chiuderebbe prima Naviga)
         rw = getattr(self, "_resize_win", None)
         if rw is not None and rw.winfo_exists():
             rw.destroy()

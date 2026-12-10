@@ -2713,6 +2713,21 @@ contare solo sul fuoco: i tasti che toccano file vanno sospesi finche' e'
 aperta (come gia' _is_rename_active per Rinomina). Il test col fuoco
 simulato (xvfb nudo) non lo vede: usare "dbus-run-session -- xvfb-run" +
 metacity --no-composite + xdotool, che manda tasti veri e lo riproduce.
+v1.47.28 (image_sorter): Ritaglia e Ridimensiona
+- Mai insieme: aprirne uno chiude l'altro (_open_crop/_open_resize, e
+  _after_nav del ritaglio per il cambio immagine in corso).
+- Non piu' sopra a tutti i programmi: float_over() = transient(root) +
+  attributes("-type", "splash"). Il WM non mette la barra del titolo, la
+  finestra sta davanti alla principale ma un altro programma la copre, e
+  il fuoco della tastiera e' vero. Barra del ritaglio: focusmodel
+  "active", cosi' un click non toglie il fuoco alla principale.
+- Ritaglio in inglese: CropOverlay usava self.win (inesistente) e si
+  fermava a meta' apertura.
+INSEGNAMENTO: wm_overrideredirect sta sempre sopra a tutto anche senza
+-topmost, e non riceve il fuoco vero. Per una finestra senza barra del
+titolo usare float_over(). Provato con muffin (il WM di Cinnamon) sotto
+xvfb: "muffin" al posto di metacity, con XDG_RUNTIME_DIR e HOME
+temporanei.
 
 ===========================================================================
 COME RIPARTIRE IN UNA NUOVA SESSIONE
