@@ -2700,6 +2700,19 @@ v1.47.25 (image_sorter; timeline 1.47.7, translations 1.47.9):
   annullava l'azione precedente, come Timeline prima di v1.47.23).
 INSEGNAMENTO: in Tk un binding <Delete> scatta anche con i modificatori
 premuti, se non esiste un binding piu' specifico sullo stesso widget.
+v1.47.26-27 (image_sorter): popup Ridimensiona senza barra del window
+manager (wm_overrideredirect), impaginato, col rapporto dimensioni
+(aspect_ratio_text).
+INCIDENTE v1.47.26: con overrideredirect il fuoco vero puo' restare alla
+principale, e i numeri scritti per le dimensioni arrivavano li' come
+tasti preset: immagini di Carlo spostate. v1.47.27: finche' Ridimensiona
+e' aperto _move_to/_copy_to/_delete_current e le scorciatoie _hk sono
+sospesi (_blocked_by_resize); fuoco con focus_force dopo 50 ms.
+PRINCIPIO: una finestra overrideredirect con campi di testo non deve MAI
+contare solo sul fuoco: i tasti che toccano file vanno sospesi finche' e'
+aperta (come gia' _is_rename_active per Rinomina). Il test col fuoco
+simulato (xvfb nudo) non lo vede: usare "dbus-run-session -- xvfb-run" +
+metacity --no-composite + xdotool, che manda tasti veri e lo riproduce.
 
 ===========================================================================
 COME RIPARTIRE IN UNA NUOVA SESSIONE

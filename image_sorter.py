@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Image Sorter
 # Python 3.8+ / tkinter / Linux
-VERSION = "1.47.26"
+VERSION = "1.47.27"
 #
 # Struttura classi:
 #   DuplicateFinder     — ricerca doppioni (3 tab: SHA256, rapida, A vs B)
@@ -25762,6 +25762,8 @@ class ImageSorter:
 
     def _copy_to(self, key):
         """Ctrl+tasto: copia il file nella cartella di destinazione senza spostarlo."""
+        if self._blocked_by_resize():
+            return
         filepath = self._current_file()
         if not filepath or not os.path.isfile(filepath):
             return
@@ -25791,6 +25793,8 @@ class ImageSorter:
         A ritaglio aperto sul file: crop=True lo sovrascrive prima col
         ritaglio, crop=False (Shift+tasto) lo sposta com'e'; in entrambi
         i casi il ritaglio prosegue sull'immagine successiva."""
+        if self._blocked_by_resize():
+            return
         # Protezione: blocca se il file precedente è ancora in caricamento
         if getattr(self, '_loading_filepath', None):
             self._show_toast("Attendere il caricamento...", duration=1200)
@@ -26630,6 +26634,8 @@ class ImageSorter:
 
     def _delete_current(self):
         """Elimina con doppio CANC o CANC+Invio. Le frecce annullano."""
+        if self._blocked_by_resize():
+            return
         filepath = self._current_file()
         if not filepath or not os.path.isfile(filepath):
             return
@@ -27640,8 +27646,7 @@ class ImageSorter:
             # sola: se l'utente arriva da un altro programma si riporta
             # prima il fuoco a Image Sorter, altrimenti non si scrive.
             _en.bind("<Button-1>", lambda e, w=_en: (
-                (self.root.focus_force(), w.focus_set())
-                if not self.root.focus_displayof() else None), add="+")
+                self.root.focus_force(), w.focus_force()), add="+")
         win.bind("<Escape>", lambda e: (win.destroy(), "break")[-1])
 
         _translate_widgets(win, self.config.get("language", "it"))
@@ -27656,8 +27661,18 @@ class ImageSorter:
         win.geometry(f"+{px}+{py}")
         win.deiconify()
         win.lift()
-        w_entry.focus_set()
-        w_entry.select_range(0, "end")
+
+        # Come Rinomina: focus_force, e solo a finestra visibile. Un
+        # focus_set() subito qui non bastava a dare il fuoco al campo.
+        def _prendi_fuoco():
+            if not w_entry.winfo_exists():
+                return
+            self.root.focus_force()
+            w_entry.focus_force()
+            w_entry.select_range(0, "end")
+            w_entry.icursor("end")
+        win._prendi_fuoco = _prendi_fuoco
+        win.after(50, _prendi_fuoco)
         # win.grab_set()  # rimosso: bloccava altri programmi
 
     def _open_tag_window_current(self):
@@ -28477,6 +28492,26 @@ class ImageSorter:
         """No-op: la guardia _is_rename_active() blocca i bind quando
         la barra di rinomina è attiva. Non servono unbind espliciti."""
         pass
+
+    def _resize_open(self):
+        w = getattr(self, "_resize_win", None)
+        try:
+            return bool(w is not None and w.winfo_exists())
+        except Exception:
+            return False
+
+    def _blocked_by_resize(self):
+        """True (con avviso) se e' aperto Ridimensiona: i tasti preset e
+        CANC sono sospesi. La sua finestra non ha barra del window
+        manager, quindi il fuoco vero puo' restare alla principale: i
+        numeri scritti per le dimensioni arrivavano qui come tasti
+        preset e SPOSTAVANO le immagini (segnalato da Carlo)."""
+        if not self._resize_open():
+            return False
+        self._show_toast("Ridimensiona aperto: tasti sospesi",
+                         color=WARNING, duration=1500)
+        self._resize_win._prendi_fuoco()
+        return True
 
     def _is_rename_active(self):
         """True se la barra di rinomina inline è aperta con un Entry."""
@@ -29735,6 +29770,9 @@ class ImageSorter:
                 return
             # Non intercettare se la barra rinomina è aperta
             if self._is_rename_active():
+                return
+            # ...o se e' aperto Ridimensiona (vedi _blocked_by_resize)
+            if self._resize_open():
                 return
             # Non intercettare se il focus è dentro un Toplevel aperto
             # (es. DuplicateFinder, FolderBrowser, Settings, DiskAnalyzer)
