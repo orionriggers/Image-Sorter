@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Image Sorter
 # Python 3.8+ / tkinter / Linux
-VERSION = "1.47.25"
+VERSION = "1.47.26"
 #
 # Struttura classi:
 #   DuplicateFinder     — ricerca doppioni (3 tab: SHA256, rapida, A vs B)
@@ -17004,6 +17004,22 @@ class SidebarPopup:
 # CROP OVERLAY (ritaglio direttamente sul canvas principale)
 # =============================================================================
 
+def aspect_ratio_text(w, h):
+    """Rapporto fra le dimensioni in forma leggibile: "4:3" se esatto,
+    "≈ 3:2" se lo sfiora (entro lo 0,5%: es. 4000x2667), altrimenti il
+    valore decimale, "1.85:1" (o "1:1.85" se verticale)."""
+    if w <= 0 or h <= 0:
+        return ""
+    g = _math.gcd(w, h)
+    rw, rh = w // g, h // g
+    if rw <= 21 and rh <= 21:
+        return f"{rw}:{rh}"
+    for _n, aw, ah in CropOverlay.ASPECT_RATIOS:
+        if aw and abs((w / h) / (aw / ah) - 1) < 0.005:
+            return f"≈ {aw}:{ah}"
+    return f"{w / h:.2f}:1" if w >= h else f"1:{h / w:.2f}"
+
+
 class CropOverlay:
     """Selezione di ritaglio sovrapposta al canvas principale di ImageSorter."""
 
@@ -27306,9 +27322,23 @@ class ImageSorter:
         # immagine corrente, senza dover ricreare l'intera finestra.
         state = {"filepath": filepath, "orig_w": orig_w, "orig_h": orig_h}
 
+        # Uno solo alla volta: senza barra del titolo due sovrapposti
+        # sarebbero indistinguibili. Va chiuso PRIMA dei bind_all piu'
+        # sotto, che salvano le scorciatoie da ripristinare.
+        _old = getattr(self, "_resize_win", None)
+        if _old is not None:
+            try:
+                _old.destroy()
+            except Exception:
+                pass
+
         win = tk.Toplevel(self.root)
         win.withdraw()
+        self._resize_win = win
         win.title("Ridimensiona")
+        # Senza la barra grigia del window manager, come la barra del
+        # ritaglio: si trascina dalla riga col titolo.
+        win.wm_overrideredirect(True)
         win.configure(bg=BG_COLOR)
         win.resizable(False, False)
         # Niente grab_set(): rimosso di proposito anche dal dialogo
@@ -27347,44 +27377,85 @@ class ImageSorter:
 
         win.bind("<Destroy>", _restore_keys)
 
-        info_lbl = tk.Label(win, text=f"Dimensione attuale: {orig_w} × {orig_h} px",
-                            font=("TkFixedFont", 9), bg=BG_COLOR, fg=MUTED_COLOR,
-                            width=40, anchor="w")
-        info_lbl.pack(padx=16, pady=(14, 8), anchor="w")
+        F8, F9 = ("TkFixedFont", 8), ("TkFixedFont", 9)
+        inner = tk.Frame(win, bg=PANEL_COLOR, padx=6, pady=5)
+        inner.pack(fill="both", expand=True)
+
+        drag_bar = tk.Frame(inner, bg=ACCENT_COLOR, cursor="fleur")
+        drag_bar.pack(fill="x")
+        _titolo = tk.Label(drag_bar, text="Ridimensiona",
+                           font=("TkFixedFont", 7), bg=ACCENT_COLOR,
+                           fg=MUTED_COLOR)
+        _titolo.pack(side="left", padx=4)
+
+        def _drag_start(e):
+            win._drag_ox = e.x_root - win.winfo_x()
+            win._drag_oy = e.y_root - win.winfo_y()
+
+        def _drag_move(e):
+            x, y = e.x_root - win._drag_ox, e.y_root - win._drag_oy
+            win.geometry(f"+{x}+{y}")
+            self._resize_pos = (x, y)   # "Ridimensiona prossimo" riapre qui
+        for _w in (drag_bar, _titolo):
+            _w.bind("<ButtonPress-1>", _drag_start)
+            _w.bind("<B1-Motion>", _drag_move)
+
+        body = tk.Frame(inner, bg=PANEL_COLOR)
+        body.pack(fill="both", expand=True, padx=8, pady=(8, 4))
 
         lock_var = tk.BooleanVar(value=True)
         w_var = tk.StringVar(value=str(orig_w))
         h_var = tk.StringVar(value=str(orig_h))
         _updating = [False]
 
-        # Larghezza e altezza sulla stessa riga (era due righe separate).
-        fields = tk.Frame(win, bg=BG_COLOR)
-        fields.pack(padx=16, pady=4, anchor="w")
-        tk.Label(fields, text="Largh.:", font=("TkFixedFont", 9),
-                 bg=BG_COLOR, fg=TEXT_COLOR).pack(side="left")
-        w_entry = tk.Entry(fields, textvariable=w_var, font=("TkFixedFont", 10),
-                           bg=ACCENT_COLOR, fg=TEXT_COLOR,
-                           insertbackground=TEXT_COLOR,
-                           relief="flat", bd=3, width=7)
-        w_entry.pack(side="left", padx=(6, 3), ipady=3)
-        tk.Label(fields, text="px", font=("TkFixedFont", 8),
-                 bg=BG_COLOR, fg=MUTED_COLOR).pack(side="left", padx=(0, 14))
+        # Riga 1: dimensioni e rapporto, attuali e nuovi. Larghezza fissa:
+        # la finestra non deve cambiare misura mentre si scrive.
+        info_fr = tk.Frame(body, bg=PANEL_COLOR)
+        info_fr.pack(fill="x")
 
-        tk.Label(fields, text="Alt.:", font=("TkFixedFont", 9),
-                 bg=BG_COLOR, fg=TEXT_COLOR).pack(side="left")
-        h_entry = tk.Entry(fields, textvariable=h_var, font=("TkFixedFont", 10),
-                           bg=ACCENT_COLOR, fg=TEXT_COLOR,
-                           insertbackground=TEXT_COLOR,
-                           relief="flat", bd=3, width=7)
-        h_entry.pack(side="left", padx=(6, 3), ipady=3)
-        tk.Label(fields, text="px", font=("TkFixedFont", 8),
-                 bg=BG_COLOR, fg=MUTED_COLOR).pack(side="left")
+        def _info(testo, colore):
+            tk.Label(info_fr, text=testo, font=F8, bg=PANEL_COLOR,
+                     fg=MUTED_COLOR).pack(side="left")
+            lb = tk.Label(info_fr, font=F8, bg=PANEL_COLOR, fg=colore,
+                          width=27, anchor="w")
+            lb.pack(side="left", padx=(2, 8))
+            return lb
+        info_lbl = _info("Attuale:", TEXT_COLOR)
+        new_lbl = _info("Nuova:", HUD_CYAN)
 
-        tk.Checkbutton(win, text="Mantieni proporzioni", variable=lock_var,
-                       font=("TkFixedFont", 8), bg=BG_COLOR, fg=MUTED_COLOR,
-                       selectcolor=BG_COLOR, activebackground=BG_COLOR,
-                       activeforeground=HUD_CYAN
-                       ).pack(padx=16, pady=(4, 8), anchor="w")
+        def _dim_text(w, h):
+            return f"{w} × {h} px  ({aspect_ratio_text(w, h)})"
+
+        def _refresh_new(*_a):
+            try:
+                nw, nh = int(w_var.get()), int(h_var.get())
+            except ValueError:
+                nw = nh = 0
+            new_lbl.config(text=_dim_text(nw, nh) if nw > 0 and nh > 0 else "")
+
+        # Riga 2: larghezza, altezza e "Mantieni proporzioni".
+        fields = tk.Frame(body, bg=PANEL_COLOR)
+        fields.pack(fill="x", pady=(8, 0))
+
+        def _campo(testo, var):
+            tk.Label(fields, text=testo, font=F9, bg=PANEL_COLOR,
+                     fg=TEXT_COLOR).pack(side="left")
+            en = tk.Entry(fields, textvariable=var, font=("TkFixedFont", 10),
+                          bg=ACCENT_COLOR, fg=TEXT_COLOR,
+                          insertbackground=TEXT_COLOR,
+                          relief="flat", bd=3, width=7)
+            en.pack(side="left", padx=(6, 3), ipady=2)
+            tk.Label(fields, text="px", font=F8, bg=PANEL_COLOR,
+                     fg=MUTED_COLOR).pack(side="left", padx=(0, 14))
+            return en
+        w_entry = _campo("Largh.:", w_var)
+        h_entry = _campo("Alt.:", h_var)
+        tk.Checkbutton(fields, text="Mantieni proporzioni", variable=lock_var,
+                       font=F8, bg=PANEL_COLOR, fg=TEXT_COLOR,
+                       selectcolor=BG_COLOR, activebackground=PANEL_COLOR,
+                       activeforeground=HUD_CYAN, highlightthickness=0, bd=0,
+                       command=lambda: _on_w_change()
+                       ).pack(side="left")
 
         def _on_w_change(*_a):
             if _updating[0] or not lock_var.get():
@@ -27412,11 +27483,17 @@ class ImageSorter:
 
         w_var.trace_add("write", _on_w_change)
         h_var.trace_add("write", _on_h_change)
+        w_var.trace_add("write", _refresh_new)
+        h_var.trace_add("write", _refresh_new)
+        info_lbl.config(text=_dim_text(orig_w, orig_h))
+        _refresh_new()
 
-        pct_frame = tk.Frame(win, bg=BG_COLOR)
-        pct_frame.pack(padx=16, pady=(0, 8), anchor="w")
-        tk.Label(pct_frame, text="Rapide:", font=("TkFixedFont", 8),
-                 bg=BG_COLOR, fg=MUTED_COLOR).pack(side="left", padx=(0, 6))
+        # Riga 3: percentuali rapide e, a destra, gli eventuali errori
+        # (spazio sempre riservato).
+        pct_frame = tk.Frame(body, bg=PANEL_COLOR)
+        pct_frame.pack(fill="x", pady=(8, 0))
+        tk.Label(pct_frame, text="Rapide:", font=F9,
+                 bg=PANEL_COLOR, fg=TEXT_COLOR).pack(side="left", padx=(0, 6))
 
         def _set_pct(pct):
             _updating[0] = True
@@ -27430,9 +27507,9 @@ class ImageSorter:
                       activebackground=HIGHLIGHT, activeforeground="white",
                       command=lambda p=_pct: _set_pct(p)).pack(side="left", padx=2)
 
-        msg = tk.Label(win, text="", font=("TkFixedFont", 8),
-                       bg=BG_COLOR, fg=HIGHLIGHT, wraplength=340, justify="left")
-        msg.pack(padx=16)
+        msg = tk.Label(pct_frame, text="", font=F8, width=1,
+                       bg=PANEL_COLOR, fg="#e9455e", anchor="w")
+        msg.pack(side="left", fill="x", expand=True, padx=(12, 0))
 
         def _skip_popup_image(direction):
             """Frecce (e pulsante "Successiva"): sposta il
@@ -27464,7 +27541,7 @@ class ImageSorter:
                 return
             state["filepath"] = new_path
             state["orig_w"], state["orig_h"] = nw, nh
-            info_lbl.config(text=f"Dimensione attuale: {nw} × {nh} px")
+            info_lbl.config(text=_dim_text(nw, nh))
             msg.config(text="")
             _updating[0] = True
             w_var.set(str(max(1, round(nw * scale_w))))
@@ -27506,7 +27583,9 @@ class ImageSorter:
                 kw = {"quality": 95, "subsampling": 0} if fmt in ("JPEG", "JPG") else {}
                 resized.save(fp, format=fmt, **kw)
             except Exception as ex:
-                msg.config(text=f"Errore: {ex}")
+                msg.config(text="Errore")
+                self._show_toast(tk_safe(f"Errore: {ex}"),
+                                 color="#e9455e", duration=3000)
                 if backup and os.path.isfile(backup):
                     try:
                         os.remove(backup)
@@ -27532,38 +27611,53 @@ class ImageSorter:
             else:
                 self._show_image()
 
-        # Tutti i pulsanti da "Ridimensiona" ad "Annulla" sulla stessa riga.
-        bf = tk.Frame(win, bg=BG_COLOR)
-        bf.pack(padx=16, pady=(8, 14))
-        tk.Button(bf, text="Ridimensiona", font=("TkFixedFont", 8, "bold"),
-                  bg=SUCCESS, fg="white", relief="flat", padx=8,
-                  activebackground=HUD_CYAN,
-                  command=lambda: _apply(advance=False)
-                  ).pack(side="left", padx=3, ipady=3)
-        tk.Button(bf, text="Ridimensiona prossimo", font=("TkFixedFont", 8, "bold"),
-                  bg="#2a6a3a", fg="white", relief="flat", padx=8,
-                  activebackground=SUCCESS,
-                  command=lambda: _apply(advance=True, open_next=True)
-                  ).pack(side="left", padx=3, ipady=3)
-        tk.Button(bf, text="Successiva", font=("TkFixedFont", 8, "bold"),
-                  bg="#555555", fg="white", relief="flat", padx=8,
-                  activebackground=HIGHLIGHT,
-                  command=lambda: _skip_popup_image(1)
-                  ).pack(side="left", padx=3, ipady=3)
-        tk.Button(bf, text="Annulla", font=("TkFixedFont", 9),
-                  bg=ACCENT_COLOR, fg=TEXT_COLOR, relief="flat", padx=8,
-                  activebackground=HIGHLIGHT,
-                  command=win.destroy).pack(side="left", padx=3, ipady=3)
+        # Riga 4: i pulsanti, larghi quanto la finestra.
+        bf = tk.Frame(body, bg=PANEL_COLOR)
+        bf.pack(fill="x", pady=(10, 0))
+        for _i, (_t, _bg, _fg, _abg, _cmd) in enumerate((
+                ("Ridimensiona", SUCCESS, "white", HUD_CYAN,
+                 lambda: _apply(advance=False)),
+                ("Ridimensiona prossimo", "#2a6a3a", "white", SUCCESS,
+                 lambda: _apply(advance=True, open_next=True)),
+                ("Successiva", "#555555", "white", HIGHLIGHT,
+                 lambda: _skip_popup_image(1)),
+                ("Annulla", ACCENT_COLOR, TEXT_COLOR, HIGHLIGHT,
+                 win.destroy))):
+            tk.Button(bf, text=_t, font=("TkFixedFont", 8, "bold"),
+                      bg=_bg, fg=_fg, relief="flat", padx=8,
+                      activebackground=_abg, command=_cmd
+                      ).grid(row=0, column=_i, sticky="ew", ipady=3,
+                             padx=(0 if _i == 0 else 6, 0))
+            bf.columnconfigure(_i, weight=1)
 
-        w_entry.bind("<Return>", lambda e: _apply())
-        win.bind("<Escape>", lambda e: win.destroy())
+        def _invio(e=None):
+            _apply()
+            return "break"
+        for _en in (w_entry, h_entry):
+            _en.bind("<Return>", _invio)
+            _en.bind("<KP_Enter>", _invio)
+            # Una finestra senza window manager non riceve il fuoco da
+            # sola: se l'utente arriva da un altro programma si riporta
+            # prima il fuoco a Image Sorter, altrimenti non si scrive.
+            _en.bind("<Button-1>", lambda e, w=_en: (
+                (self.root.focus_force(), w.focus_set())
+                if not self.root.focus_displayof() else None), add="+")
+        win.bind("<Escape>", lambda e: (win.destroy(), "break")[-1])
 
+        _translate_widgets(win, self.config.get("language", "it"))
         win.update_idletasks()
-        pw, ph = win.winfo_reqwidth(), win.winfo_reqheight()
-        px = self.root.winfo_rootx() + (self.root.winfo_width() - pw) // 2
-        py = self.root.winfo_rooty() + (self.root.winfo_height() - ph) // 2
-        win.geometry(f"+{max(0,px)}+{max(0,py)}")
+        pos = getattr(self, "_resize_pos", None)
+        if pos:
+            px, py = pos
+        else:
+            pw, ph = win.winfo_reqwidth(), win.winfo_reqheight()
+            px = max(0, self.root.winfo_rootx() + (self.root.winfo_width() - pw) // 2)
+            py = max(0, self.root.winfo_rooty() + (self.root.winfo_height() - ph) // 2)
+        win.geometry(f"+{px}+{py}")
         win.deiconify()
+        win.lift()
+        w_entry.focus_set()
+        w_entry.select_range(0, "end")
         # win.grab_set()  # rimosso: bloccava altri programmi
 
     def _open_tag_window_current(self):
@@ -29678,6 +29772,12 @@ class ImageSorter:
         crop = getattr(self, "_crop_overlay", None)
         if crop and getattr(crop, "_active", False):
             crop._cancel()
+            return
+        # 2b. Chiudi Ridimensiona (senza window manager non riceve sempre
+        #     Esc: senza questo si chiuderebbe prima Naviga)
+        rw = getattr(self, "_resize_win", None)
+        if rw is not None and rw.winfo_exists():
+            rw.destroy()
             return
         # 3. Chiudi overlay info EXIF se attivo
         if getattr(self, "_show_info", False):

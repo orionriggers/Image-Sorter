@@ -1,5 +1,5 @@
 # translations.py — Testi e traduzioni IT/EN
-VERSION = "1.47.9"
+VERSION = "1.47.10"
 #
 # COME AGGIUNGERE UNA NUOVA LINGUA
 # 1. Aggiungi un blocco in LANG:  "xx": { "lang_name": "Nome", "app_name": "Image Sorter", ... }
@@ -1009,6 +1009,14 @@ _IT_EN = {
     "Nessun file nel gruppo": "No files in the group",
     "Ritaglia...": "Crop...",
     "Ridimensiona...": "Resize...",
+    "Attuale:": "Current:",
+    "Nuova:": "New:",
+    "Largh.:": "Width:",
+    "Alt.:": "Height:",
+    "Mantieni proporzioni": "Keep proportions",
+    "Rapide:": "Quick:",
+    "Ridimensiona": "Resize",
+    "Ridimensiona prossimo": "Resize next",
     "Tag...": "Tags...",
     "Proprietà...": "Properties...",
     "Ruota 90 orario": "Rotate 90 CW",
