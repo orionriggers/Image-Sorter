@@ -2660,6 +2660,16 @@ v1.47.22 (image_sorter; deck_core 1.1.3):
 INSEGNAMENTO: "il PID esiste" non prova che sia lo stesso processo.
 os.kill(pid, 0) risponde anche per gli ID dei THREAD di altri programmi.
 Un PID salvato su disco vale solo entro lo stesso avvio del PC.
+v1.47.23 (image_sorter; timeline 1.47.5):
+- Timeline: CANC a doppio tocco (o CANC+Invio) come principale e Naviga,
+  avviso al centro della griglia; se la selezione cambia il secondo tocco
+  vale come primo. CANC dentro un campo di testo non cestina piu' i file.
+  Menu tasto destro: conferma anche per un file solo.
+- Ctrl+Z dopo un CANC in Timeline annullava l'azione PRECEDENTE: il
+  cestino non entrava in sorter.history. Ora "trashed_timeline" (blocco
+  in un passo solo); DeepBrowser._untrash rimette le miniature.
+- Storico: il ripristino porta con se' rating/tag (mancava rename_path)
+  e non sovrascrive un file omonimo.
 
 ===========================================================================
 COME RIPARTIRE IN UNA NUOVA SESSIONE

@@ -1,5 +1,5 @@
 # timeline.py — Timeline, mappa GPS, scansione ricorsiva
-VERSION = "1.47.4"
+VERSION = "1.47.5"
 # Visualizzazione profonda: scansione ricorsiva, timeline per data/luogo, mappa GPS
 # Dipendenze: reverse_geocode, folium (pip install reverse-geocode folium)
 
@@ -621,6 +621,13 @@ class DeepBrowser:
         self._selected    = set() # set di path selezionati
         self._last_sel    = None  # ultimo cliccato (anchor Shift)
         self._focus_item  = None  # item corrente per frecce
+        self._delete_pending = None   # percorsi in attesa del 2o CANC
+        self._delete_timer   = None
+        self._delete_banner  = None
+        # {percorso nel cestino: (item, era nella vista filtrata)}, per
+        # rimettere la miniatura se il file viene ripristinato
+        self._trashed_items  = {}
+        self._untrash_after  = None
         self._sort_reverse = True  # True = piu' recenti prima
         self._view_mode   = "timeline"  # timeline | grid | map
         self._sort_mode   = "date_shot"
@@ -635,7 +642,9 @@ class DeepBrowser:
         win.minsize(700, 500)
         win.resizable(True, True)
         win.protocol("WM_DELETE_WINDOW", self._close)
-        win.bind("<Escape>", lambda e: self._close())
+        # Esc con un CANC in sospeso annulla solo quello
+        win.bind("<Escape>", lambda e: (self._cancel_delete_pending()
+                 if self._delete_pending else self._close()))
         win.bind("<Delete>",  lambda e: self._delete_selected())
         win.bind("<KP_Delete>", lambda e: self._delete_selected())
         # Ctrl+A: mancava del tutto (Naviga ce l'ha gia'), segnalato da Carlo.
@@ -3635,30 +3644,97 @@ class DeepBrowser:
         threading.Thread(target=_do, daemon=True).start()
 
     def _delete_selected(self):
-        """Canc da tastiera: cestina i file selezionati (o quello con focus)."""
+        """Canc da tastiera sui file selezionati (o quello con focus).
+
+        Doppio tocco, o CANC+Invio, come nella finestra principale e in
+        Naviga. Se nel frattempo la selezione e' cambiata, il secondo
+        tocco vale di nuovo come primo: non cestina mai file diversi da
+        quelli annunciati."""
+        # Dentro un campo di testo CANC cancella un carattere, non i file
+        if isinstance(self.win.focus_get(), (tk.Entry, tk.Text)):
+            return
         if self._selected:
             targets = [i for i in self.filtered if i["path"] in self._selected]
         elif self._focus_item:
             targets = [self._focus_item]
         else:
+            targets = []
+        targets = [i for i in targets if os.path.exists(i["path"])]
+        pending = self._delete_pending
+        self._cancel_delete_pending()
+        if not targets:
             return
-        self._trash_items(targets)
+        paths = {i["path"] for i in targets}
+        if pending == paths:
+            self._trash_items(targets, confirm=False)
+            return
+        self._delete_pending = paths
+        self._show_delete_banner(targets)
+        def _invio(e=None):
+            self._delete_selected()
+            return "break"
+        self.win.bind("<Return>", _invio)
+        self.win.bind("<KP_Enter>", _invio)
+        self._delete_timer = self.win.after(3000, self._cancel_delete_pending)
 
-    def _trash_items(self, items):
-        """Cestina una lista di item con conferma se multipli."""
+    def _show_delete_banner(self, targets):
+        """Avviso del primo CANC, al centro della griglia (place: non
+        sposta nulla del layout)."""
+        n = len(targets)
+        testo = "Premi CANC di nuovo  (o Invio)  →  Cestino"
+        if self.sorter and self.sorter.config.get("language", "it") != "it":
+            try:
+                from image_sorter import _tr_text
+                testo = _tr_text(testo)
+            except Exception:
+                pass
+        fr = tk.Frame(self._canvas.master, bg=PANEL_COLOR,
+                      highlightthickness=2, highlightbackground="#e9455e")
+        tk.Label(fr, text=testo, font=("TkFixedFont", 11, "bold"),
+                 bg=PANEL_COLOR, fg="#e9455e").pack(padx=24, pady=(10, 2))
+        nome = os.path.basename(targets[0]["path"]) if n == 1 else f"{n} file"
+        tk.Label(fr, text=tk_safe(nome), font=("TkFixedFont", 9),
+                 bg=PANEL_COLOR, fg=MUTED_COLOR).pack(padx=24, pady=(0, 10))
+        fr.place(in_=self._canvas, relx=0.5, rely=0.5, anchor="center")
+        fr.lift()
+        self._delete_banner = fr
+
+    def _cancel_delete_pending(self):
+        """Annulla il CANC in sospeso senza cestinare nulla."""
+        if self._delete_pending is None:
+            return
+        self._delete_pending = None
+        try:
+            if self._delete_timer:
+                self.win.after_cancel(self._delete_timer)
+            if self._delete_banner:
+                self._delete_banner.destroy()
+            self.win.unbind("<Return>")
+            self.win.unbind("<KP_Enter>")
+        except Exception:
+            pass
+        self._delete_timer = self._delete_banner = None
+
+    def _trash_items(self, items, confirm=True):
+        """Cestina una lista di item, con conferma. confirm=False per il
+        CANC da tastiera, gia' confermato dal secondo tocco."""
         # Lavora su copia per evitare problemi se la lista viene modificata
         work = list(items)
         n = len(work)
         if n == 0:
             return
-        if n > 1:
+        if confirm:
             if not (self.sorter._hud_yesno(
-                    "Cestina", f"Spostare {n} file nel cestino?",
+                    "Cestina",
+                    (f"Spostare {n} file nel cestino?" if n > 1 else
+                     "Spostare nel cestino?\n"
+                     + tk_safe(os.path.basename(work[0].get("path", "")))),
                     yes_label="Cestina", no_label="Annulla",
                     parent=self.win) if self.sorter else False):
                 return
         errors = []
         done   = []
+        coppie = []   # [(originale, percorso nel cestino), ...]
         for item in work:
             path = item.get("path","")
             if not path or not os.path.exists(path):
@@ -3671,11 +3747,20 @@ class DeepBrowser:
                         raise Exception("spostamento nel cestino di transito fallito")
                     _ah({"action": "trashed_transit", "files": [path],
                         "dest": dest, "note": "da Timeline"})
+                    coppie.append((path, dest))
+                    self._trashed_items[dest] = (
+                        item, any(i is item for i in self.filtered))
                 else:
                     send_to_trash(path)
                 done.append(item)
             except Exception as ex:
                 errors.append(f"{os.path.basename(path)}: {ex}")
+        # Ctrl+Z: un passo solo per tutto il blocco. Senza, annullava
+        # l'azione PRECEDENTE invece del cestino appena fatto.
+        if coppie:
+            self.sorter.history.append(("trashed_timeline", coppie))
+            if len(self.sorter.history) > 30:
+                self.sorter.history.pop(0)
         # Cestinati: via anche dall'elenco della principale (False = non
         # contano fra gli "spostati")
         self._tell_main("_files_moved_elsewhere",
@@ -3685,6 +3770,29 @@ class DeepBrowser:
         if errors:
             (self.sorter._hud_alert("Errore cestino",
                 "\n".join(errors[:5]), parent=self.win) if self.sorter else None)
+
+    def _untrash(self, trash_path, orig_path):
+        """Un file cestinato da qui e' stato ripristinato (Ctrl+Z o
+        Storico): la sua miniatura torna nella griglia."""
+        item, in_vista = self._trashed_items.pop(trash_path, (None, False))
+        if item is None or any(i["path"] == orig_path for i in self.items):
+            return
+        item["path"] = orig_path
+        stessa = self.filtered is self.items
+        self.items.append(item)
+        if in_vista and not stessa:
+            self.filtered.append(item)
+        # Un solo ridisegno anche per un blocco di file
+        if self._untrash_after is None:
+            def _ridisegna():
+                self._untrash_after = None
+                self.items = sort_files(self.items, self._sort_mode,
+                                        self._sort_reverse)
+                self.filtered = sort_files(self.filtered, self._sort_mode,
+                                           self._sort_reverse)
+                self._render()
+                self._update_sel_bar()
+            self._untrash_after = self.win.after(50, _ridisegna)
 
     def _trash_item(self, item):
         self._trash_items([item])

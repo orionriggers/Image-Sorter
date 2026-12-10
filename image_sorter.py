@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Image Sorter
 # Python 3.8+ / tkinter / Linux
-VERSION = "1.47.22"
+VERSION = "1.47.23"
 #
 # Struttura classi:
 #   DuplicateFinder     — ricerca doppioni (3 tab: SHA256, rapida, A vs B)
@@ -22700,10 +22700,20 @@ class SettingsDialog:
         if action in ("moved", "moved_browser", "moved_timeline",
                       "trashed_transit", "cut_staged"):
             if files and dest and os.path.isfile(dest):
+                # Mai sovrascrivere un file nato nel frattempo con lo
+                # stesso nome: shutil.move lo farebbe in silenzio.
+                if os.path.exists(files[0]):
+                    errors.append(
+                        f"{os.path.basename(files[0])}: gia esistente")
+                    return done, errors
                 try:
                     os.makedirs(os.path.dirname(files[0]), exist_ok=True)
                     _sh.move(dest, files[0])
                     done += 1
+                    # Rating e tag seguono il file, altrimenti restano
+                    # sul percorso del cestino
+                    if _METADATA_STORE_AVAILABLE:
+                        metadata_store.rename_path(dest, files[0])
                     self._history_refresh_windows(dest, files[0])
                 except Exception as ex:
                     errors.append(str(ex))
@@ -22829,6 +22839,8 @@ class SettingsDialog:
             item = next((i for i in db.items if i["path"] == old_path), None)
             if item:
                 db._mark_restored(item, new_path)
+            else:
+                db._untrash(old_path, new_path)
         fb = getattr(self.sorter, "folder_browser", None)
         if fb and hasattr(fb, "win") and fb.win.winfo_exists() and fb._current_folder:
             self.sorter.root.after(200, lambda:
@@ -25947,6 +25959,7 @@ class ImageSorter:
             last_action = self.history[-1][0] if self.history else None
             # Se l'ultima azione NON è una modifica di questo file ma ne esiste una
             if (crop_idx is not None and
+                    last_action != "trashed_timeline" and
                     (last_action not in ("cropped", "resized")
                      or self.history[-1][1] != current)):
                 action = self.history.pop(crop_idx)
@@ -26049,6 +26062,37 @@ class ImageSorter:
             # Quelli della cartella aperta tornano nell'elenco della
             # principale; l'immagine a schermo resta la stessa.
             self._files_came_back(tornati, count=True)
+            return
+        elif action[0] == "trashed_timeline":
+            # File cestinati da Timeline: tornano tutti in un passo
+            db = getattr(self, "_deep_browser_instance", None)
+            db_ok = bool(db and hasattr(db, "win") and db.win.winfo_exists())
+            tornati = []
+            for orig, dest in action[1]:
+                if not os.path.isfile(dest) or os.path.exists(orig):
+                    continue
+                try:
+                    os.makedirs(os.path.dirname(orig), exist_ok=True)
+                    shutil.move(dest, orig)
+                except Exception:
+                    continue
+                if _METADATA_STORE_AVAILABLE:
+                    metadata_store.rename_path(dest, orig)
+                tornati.append(orig)
+                if db_ok:
+                    db._untrash(dest, orig)
+            if tornati:
+                play_sound("undo")
+            saltati = len(action[1]) - len(tornati)
+            self._show_toast(
+                f"Annullato: {len(tornati)} file"
+                + (f" ({saltati} non ripristinati)" if saltati else ""),
+                color=WARNING, duration=1800)
+            fb = getattr(self, "folder_browser", None)
+            if fb and fb.win.winfo_exists() and fb._current_folder:
+                self.root.after(100, lambda:
+                    fb._load_thumbnails(fb._current_folder))
+            self._files_came_back(tornati)
             return
         elif action[0] == "moved_browser":
             _, orig, dest = action
