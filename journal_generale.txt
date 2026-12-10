@@ -2684,6 +2684,22 @@ v1.47.24 (image_sorter; timeline 1.47.6):
   eliminava il file appena salvato.
 INSEGNAMENTO: un tasto legato sia a un widget sia alla sua finestra
 scatta due volte; con un gesto a "doppio tocco" annulla la conferma.
+v1.47.25 (image_sorter; timeline 1.47.7, translations 1.47.9):
+- CANC del Deck (a schermo e fisico) segue _last_work_window come i tasti
+  preset: _delete_active / _work_window. Prima cestinava sempre
+  l'immagine della principale. Con Naviga attiva e nessuna selezione NON
+  ripiega sulla principale.
+- _give_focus_back del Deck ridava il fuoco sempre alla principale, e
+  quel <FocusIn> portava _last_work_window a "main": da Naviga il tasto
+  seguente avrebbe agito su un'altra immagine. Ora torna alla finestra
+  attiva; INDIETRO/SALTA/RUOTA (_then_main) restano della principale.
+- Ctrl+Canc in Naviga e Timeline (cestina il file prima di quello
+  selezionato, selezione ferma). Prima <Delete> scattava anche con Ctrl:
+  due Ctrl+Canc cestinavano il file SELEZIONATO.
+- Naviga: il cestino entra in sorter.history (Ctrl+Z lo annulla; prima
+  annullava l'azione precedente, come Timeline prima di v1.47.23).
+INSEGNAMENTO: in Tk un binding <Delete> scatta anche con i modificatori
+premuti, se non esiste un binding piu' specifico sullo stesso widget.
 
 ===========================================================================
 COME RIPARTIRE IN UNA NUOVA SESSIONE

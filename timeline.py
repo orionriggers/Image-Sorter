@@ -1,5 +1,5 @@
 # timeline.py — Timeline, mappa GPS, scansione ricorsiva
-VERSION = "1.47.6"
+VERSION = "1.47.7"
 # Visualizzazione profonda: scansione ricorsiva, timeline per data/luogo, mappa GPS
 # Dipendenze: reverse_geocode, folium (pip install reverse-geocode folium)
 
@@ -647,6 +647,8 @@ class DeepBrowser:
                  if self._delete_pending else self._close()))
         win.bind("<Delete>",  lambda e: self._delete_selected())
         win.bind("<KP_Delete>", lambda e: self._delete_selected())
+        # Anche per non farlo scattare su <Delete>, che vale pure con Ctrl
+        win.bind("<Control-Delete>", lambda e: self._delete_previous())
         # Ctrl+A: mancava del tutto (Naviga ce l'ha gia'), segnalato da Carlo.
         win.bind("<Control-a>", lambda e: self._sel_all())
         win.bind("<Control-A>", lambda e: self._sel_all())
@@ -3687,6 +3689,27 @@ class DeepBrowser:
         self.win.bind("<Return>", _invio)
         self.win.bind("<KP_Enter>", _invio)
         self._delete_timer = self.win.after(3000, self._cancel_delete_pending)
+
+    def _delete_previous(self):
+        """Ctrl+Canc: cestina il file prima di quello selezionato, senza
+        cambiare selezione, come nella principale e in Naviga. Subito;
+        si annulla con Ctrl+Z."""
+        if isinstance(self.win.focus_get(), (tk.Entry, tk.Text)):
+            return
+        self._cancel_delete_pending()
+        paths = [i["path"] for i in self.filtered]
+        cur = (next(iter(self._selected)) if len(self._selected) == 1
+               else None)
+        if cur not in paths:
+            self._status("Seleziona un solo file per cestinare il precedente",
+                         WARNING)
+            return
+        idx = paths.index(cur)
+        if idx == 0:
+            self._status("Nessuna immagine precedente da cestinare", WARNING)
+            return
+        self._trash_items([self.filtered[idx - 1]], confirm=False)
+        self._status(f"Cestinato: {os.path.basename(paths[idx - 1])}", SUCCESS)
 
     def _show_delete_banner(self, targets):
         """Avviso del primo CANC, al centro della griglia (place: non

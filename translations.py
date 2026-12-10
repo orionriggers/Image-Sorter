@@ -1,5 +1,5 @@
 # translations.py — Testi e traduzioni IT/EN
-VERSION = "1.47.8"
+VERSION = "1.47.9"
 #
 # COME AGGIUNGERE UNA NUOVA LINGUA
 # 1. Aggiungi un blocco in LANG:  "xx": { "lang_name": "Nome", "app_name": "Image Sorter", ... }
@@ -294,6 +294,7 @@ SHORTCUTS = {
             ("Ctrl + A",                           "Seleziona tutti i file"),
             ("Ctrl + C / X / V",                   "Copia / Taglia / Incolla"),
             ("Canc, poi Canc o Invio",             "Cestina file selezionati (conferma col secondo tasto)"),
+            ("Ctrl + Canc",                       "Cestina il file prima di quello selezionato"),
             ("\u2191\u2193\u2190\u2192",                   "Sposta la selezione fra le anteprime"),
             ("\u2191\u2193\u2190\u2192  dopo clic nell'albero", "Cartella precedente/successiva (\u2190 \u2192 chiude/apre)"),
             ("Click singolo",                      "Seleziona file o cartella"),
@@ -428,6 +429,7 @@ SHORTCUTS = {
             ("Ctrl + A",                           "Select all files"),
             ("Ctrl + C / X / V",                   "Copy / Cut / Paste"),
             ("Delete, then Delete or Enter",       "Trash selected files (confirm with the second key)"),
+            ("Ctrl + Delete",                     "Trash the file before the selected one"),
             ("\u2191\u2193\u2190\u2192",                   "Move selection between thumbnails"),
             ("\u2191\u2193\u2190\u2192  after clicking the tree", "Previous/next folder (\u2190 \u2192 collapse/expand)"),
             ("Single click",                       "Select file or folder"),
@@ -955,6 +957,9 @@ _IT_EN = {
     "Nome:": "Name:",
     "Nuovo nome cartella:": "New folder name:",
     "OK": "OK",
+    "Nessuna immagine precedente da cestinare": "No previous image to trash",
+    "Seleziona un solo file per cestinare il precedente":
+        "Select a single file to trash the previous one",
     "Premi CANC di nuovo  (o Invio)  \u2192  Cestino":
         "Press DEL again  (or Enter)  \u2192 Trash",
     "Preset:": "Preset:",

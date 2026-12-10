@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Image Sorter
 # Python 3.8+ / tkinter / Linux
-VERSION = "1.47.24"
+VERSION = "1.47.25"
 #
 # Struttura classi:
 #   DuplicateFinder     — ricerca doppioni (3 tab: SHA256, rapida, A vs B)
@@ -8700,6 +8700,8 @@ class FolderBrowser:
             self._clipboard_paste(self._current_folder)
             if self._current_folder else None)
         self.win.bind("<Delete>", self._delete_selected_keyboard)
+        # Anche per non farlo scattare su <Delete>, che vale pure con Ctrl
+        self.win.bind("<Control-Delete>", self._delete_previous_file)
         # Aggiunto al paned solo se il check "Albero" era attivo nella
         # sessione precedente (default: attivo, comportamento di sempre)
         # — vedi _show_tree_var qui sotto e _toggle_tree_panel, che
@@ -13127,6 +13129,7 @@ class FolderBrowser:
         def _do_trash():
             trashed, errors = 0, []
             andati = []
+            coppie = []   # [(originale, percorso nel cestino), ...]
             for i, fp in enumerate(targets):
                 if os.path.isfile(fp):
                     dest = move_to_transit(fp, self.sorter.config)
@@ -13135,6 +13138,7 @@ class FolderBrowser:
                                         "dest": dest, "note": "browser: menu contestuale"})
                         trashed += 1
                         andati.append(fp)
+                        coppie.append((fp, dest))
                         self._selected_files.discard(fp)
                     else:
                         errors.append(os.path.basename(fp))
@@ -13144,6 +13148,7 @@ class FolderBrowser:
                         self._status_msg(f"{d}/{t}...", MUTED_COLOR))
             def _done():
                 # Qui si e' di nuovo sul thread principale
+                self._history_trashed(coppie)
                 self.sorter._files_moved_elsewhere(andati, count=False)
                 if self._current_folder:
                     self._load_thumbnails(self._current_folder)
@@ -13157,6 +13162,64 @@ class FolderBrowser:
 
         import threading as _thr
         _thr.Thread(target=_do_trash, daemon=True).start()
+
+    def _history_trashed(self, coppie):
+        """Rende annullabile con Ctrl+Z (un passo per tutto il blocco) un
+        cestino fatto da Naviga: prima Ctrl+Z annullava l'azione
+        PRECEDENTE. Stessa voce usata da Timeline."""
+        if not coppie:
+            return
+        self.sorter.history.append(("trashed_timeline", list(coppie)))
+        if len(self.sorter.history) > 30:
+            self.sorter.history.pop(0)
+
+    def _delete_previous_file(self, event=None):
+        """Ctrl+Canc: cestina il file PRIMA di quello selezionato, senza
+        cambiare selezione — come ImageSorter._delete_previous. Subito,
+        senza doppio tocco; si annulla con Ctrl+Z."""
+        if event is not None and isinstance(
+                event.widget, (tk.Entry, tk.Text, tk.Spinbox)):
+            return
+        if getattr(self, "_delete_pending", False):
+            self._cancel_delete_pending()
+        tv = (getattr(self, "_tv_widget", None)
+              if getattr(self, "_view_mode", "grid") == "tree" else None)
+        if tv is not None and tv.winfo_exists():
+            files = [i for i in tv.get_children() if os.path.isfile(i)]
+        else:
+            files = list(self._cell_refs.keys())
+        cur = (next(iter(self._selected_files))
+               if len(self._selected_files) == 1 else None)
+        if cur not in files:
+            self._status_msg("Seleziona un solo file per cestinare "
+                             "il precedente", WARNING)
+            return "break"
+        idx = files.index(cur)
+        if idx == 0:
+            self._status_msg("Nessuna immagine precedente da cestinare",
+                             WARNING)
+            return "break"
+        prev = files[idx - 1]
+        if os.path.isfile(prev):
+            dest = move_to_transit(prev, self.sorter.config)
+            if not dest:
+                self._hud_alert("Errore",
+                    "Impossibile spostare nella cartella di transito.",
+                    parent=self.win)
+                return "break"
+            append_history({"action": "trashed_transit", "files": [prev],
+                            "dest": dest,
+                            "note": "Ctrl+Canc: immagine precedente"})
+            self._history_trashed([(prev, dest)])
+            play_sound("trash")
+            self.sorter._files_moved_elsewhere([prev], count=False)
+        # Toglie solo quella cella; se non si puo' (lista, ricerca)
+        # ricarica, conservando la selezione.
+        self._folder_watch_check()
+        if prev in self._cell_refs or tv is not None:
+            self._load_thumbnails(self._current_folder)
+        self._status_msg(f"Cestinato: {os.path.basename(prev)}", SUCCESS)
+        return "break"
 
     def _sel_clear_silent(self):
         """Deseleziona tutti i file senza ricostruire la barra (evita flash)."""
@@ -15702,6 +15765,10 @@ class KeypadPopup:
 
         self.win.bind("<KP_Decimal>", lambda e: (self._delete_current(), "break")[-1])
         self.win.bind("<Delete>",     lambda e: (self._delete_current(), "break")[-1])
+        # <Delete> da solo scatterebbe anche con Ctrl premuto
+        self.win.bind("<Control-Delete>",
+                      lambda e: (self.sorter._delete_previous_active(),
+                                 "break")[-1])
         w_px = 220 * ncols
         self.win.geometry(f"{w_px}x500")
         # Centra rispetto alla finestra principale
@@ -16129,7 +16196,7 @@ class KeypadPopup:
         # invece di lasciare la riga mezza vuota.
         nav = [("< INDIETRO", "#4a90e2", self._then_main(self.sorter._go_back)),
                ("SALTA >",    WARNING,   self._then_main(self.sorter._skip)),
-               ("CANC",       "#c0392b", self._then_main(self._delete_current))]
+               ("CANC",       "#c0392b", self._delete_current)]
         if ncols >= 4:
             nav.append(("RITAGLIA", SUCCESS,   self._crop_current))
         if ncols >= 5:
@@ -16164,7 +16231,7 @@ class KeypadPopup:
             tk.Button(w, text="CANC", font=("TkFixedFont", 9, "bold"),
                       bg="#c0392b", fg="white", relief="flat",
                       activebackground=HIGHLIGHT,
-                      command=self._then_main(self._delete_current)).grid(
+                      command=self._delete_current).grid(
                       row=4, column=0, columnspan=2, sticky="ew",
                       padx=NAV_OUT, pady=(PAD_IN, PAD_OUT),
                       ipady=self.BTN_IPAD)
@@ -16173,7 +16240,7 @@ class KeypadPopup:
             for ri, (txt, bg_c, cmd) in enumerate([
                     ("< INDIETRO", "#4a90e2", self._then_main(self.sorter._go_back)),
                     ("SALTA >",    WARNING,   self._then_main(self.sorter._skip)),
-                    ("CANC",       "#c0392b", self._then_main(self._delete_current))]):
+                    ("CANC",       "#c0392b", self._delete_current)]):
                 tk.Button(w, text=txt, font=("TkFixedFont", 9, "bold"),
                           bg=bg_c, fg="white", relief="flat",
                           activebackground=HIGHLIGHT,
@@ -16438,12 +16505,11 @@ class KeypadPopup:
         self.win.after(250, lambda: btn.config(bg=orig))
 
     def _delete_current(self):
-        filepath = self.sorter._current_file()
-        if not filepath or not os.path.isfile(filepath):
-            return
-        # Stesso doppio CANC (o CANC+Invio) della principale, con lo stesso
-        # avviso sull'immagine: prima qui c'era un popup di conferma.
-        self.sorter._delete_current()
+        # Doppio CANC (o CANC+Invio) della finestra in cui si sta
+        # lavorando, come i tasti preset: principale, Naviga o Timeline.
+        # Il fuoco va a lei, cosi' Invio e il secondo CANC ci arrivano.
+        self.sorter._delete_active()
+        self._give_focus_back()
 
     def _check_dest_availability(self):
         """Chiede la verifica dei percorsi e ridipinge quando torna.
@@ -16656,8 +16722,10 @@ class KeypadPopup:
         self._give_focus_back()
 
     def _give_focus_back(self):
-        """Ridà il fuoco tastiera alla finestra principale dopo un click
-        sul Deck: senza, le frecce (e le altre scorciatoie) finivano al
+        """Ridà il fuoco tastiera alla finestra in cui si stava lavorando
+        (principale, Naviga o Timeline) dopo un click sul Deck. Sempre
+        alla principale NO: dopo un tasto premuto da Naviga, il tasto
+        seguente avrebbe agito sull'immagine della principale. Senza, le frecce (e le altre scorciatoie) finivano al
         Deck invece che alla main, finché non si cliccava sulla main.
         Solo se il fuoco e' ancora nel Deck: se intanto si e' aperto un
         dialogo o un'altra finestra (es. ritaglio), non glielo si toglie."""
@@ -16666,15 +16734,17 @@ class KeypadPopup:
                 fw = self.win.focus_get()
                 if fw is not None and fw.winfo_toplevel() is not self.win:
                     return
-                self.sorter.root.focus_force()
+                w = self.sorter._work_window()
+                (w.focus_lastfor() or w).focus_force()
             except Exception:
                 pass
         self.win.after_idle(_do)
 
     def _then_main(self, cmd):
-        """Avvolge un comando del Deck: lo esegue e poi ridà il fuoco
-        alla finestra principale (vedi _give_focus_back)."""
+        """Avvolge un comando del Deck che riguarda la principale
+        (INDIETRO, SALTA, RUOTA): lo esegue e le dà il fuoco."""
         def _run():
+            self.sorter._last_work_window = "main"
             cmd()
             self._give_focus_back()
         return _run
@@ -18768,8 +18838,8 @@ DECK_COMMANDS = [
     ("prev_file",         "File precedente",                lambda s: s._go_back()),
     ("rotate_cw",         "Ruota 90 gradi orario",           lambda s: s._rotate_current(90)),
     ("rotate_ccw",        "Ruota 90 gradi antiorario",       lambda s: s._rotate_current(-90)),
-    ("delete_current",    "Elimina (doppia pressione)",      lambda s: s._delete_current()),
-    ("delete_previous",   "Elimina precedente (Ctrl+Canc)",  lambda s: s._delete_previous()),
+    ("delete_current",    "Elimina (doppia pressione)",      lambda s: s._delete_active()),
+    ("delete_previous",   "Elimina precedente (Ctrl+Canc)",  lambda s: s._delete_previous_active()),
     ("undo_last",         "Annulla ultimo spostamento",      lambda s: s._undo_last()),
     ("rename_current",    "Rinomina file corrente",          lambda s: s._open_rename_current()),
     ("convert_jpg",       "Converti in JPG",                 _deck_cmd_convert_jpg),
@@ -18845,7 +18915,7 @@ def _deck_execute_action(action_dict, sorter=None):
             sorter.root.after(0, sorter._skip)
         return
     if kind == "preset_delete":
-        sorter.root.after(0, sorter._delete_current)
+        sorter.root.after(0, sorter._delete_active)
         return
     if kind == "preset_prev":
         sorter.root.after(0, lambda: sorter._cycle_preset(-1))
@@ -26094,7 +26164,7 @@ class ImageSorter:
             self._files_came_back(tornati, count=True)
             return
         elif action[0] == "trashed_timeline":
-            # File cestinati da Timeline: tornano tutti in un passo
+            # File cestinati da Timeline o Naviga: tornano in un passo
             db = getattr(self, "_deep_browser_instance", None)
             db_ok = bool(db and hasattr(db, "win") and db.win.winfo_exists())
             tornati = []
@@ -26426,6 +26496,47 @@ class ImageSorter:
         fp = self._current_file()
         if fp and os.path.isfile(fp) and not is_video(fp) and not is_pdf(fp):
             self._open_crop(fp)
+
+    def _work_window(self):
+        """Finestra in cui si sta lavorando (vedi _last_work_window), o
+        root se Naviga/Timeline nel frattempo e' stata chiusa."""
+        nome = getattr(self, "_last_work_window", "main")
+        obj = {"naviga": getattr(self, "folder_browser", None),
+               "timeline": getattr(self, "_deep_browser_instance", None)
+               }.get(nome)
+        try:
+            if obj and obj.win.winfo_exists():
+                return obj.win
+        except Exception:
+            pass
+        return self.root
+
+    def _delete_active(self):
+        """CANC dal Deck (a schermo o fisico): agisce sulla finestra in
+        cui si sta lavorando, come i tasti preset. Senza file selezionati
+        NON ripiega sull'immagine della principale: cestinerebbe un file
+        che in quel momento non si sta guardando."""
+        w = self._work_window()
+        if w is self.root:
+            self._delete_current()
+        elif self._last_work_window == "naviga":
+            fb = self.folder_browser
+            if fb._selected_files:
+                fb._delete_selected_keyboard()
+            else:
+                fb._status_msg("Nessun file selezionato", WARNING)
+        else:
+            self._deep_browser_instance._delete_selected()
+
+    def _delete_previous_active(self):
+        """Ctrl+Canc dal Deck: come _delete_active, per il precedente."""
+        w = self._work_window()
+        if w is self.root:
+            self._delete_previous()
+        elif self._last_work_window == "naviga":
+            self.folder_browser._delete_previous_file()
+        else:
+            self._deep_browser_instance._delete_previous()
 
     def _delete_previous(self):
         """Ctrl+Canc: cestina il file "precedente" — quello che si
