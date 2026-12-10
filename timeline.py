@@ -1,5 +1,5 @@
 # timeline.py — Timeline, mappa GPS, scansione ricorsiva
-VERSION = "1.47.7"
+VERSION = "1.47.8"
 # Visualizzazione profonda: scansione ricorsiva, timeline per data/luogo, mappa GPS
 # Dipendenze: reverse_geocode, folium (pip install reverse-geocode folium)
 
@@ -577,6 +577,8 @@ def make_thumb(path, w=THUMB_W, h=THUMB_H):
         # velocemente prima del rimpicciolimento di qualità finale.
         if img.width * img.height > 4000 * 4000:
             img.thumbnail((2000, 2000), Image.Resampling.NEAREST)
+        img.thumbnail((w, h), Image.Resampling.LANCZOS)
+        img = ImageOps.exif_transpose(img)   # foto del telefono "di lato"
         img.thumbnail((w, h), Image.Resampling.LANCZOS)
         tk_img = ImageTk.PhotoImage(img)
         try: img.close()  # rilascia file descriptor
@@ -3504,7 +3506,7 @@ class DeepBrowser:
         entry.select_range(0, tk.END)
         entry.focus_set()
         def _save(e=None):
-            new_base = var.get().strip()
+            new_base = var.get().strip().replace("/", "")
             if not new_base: return
             new_path = os.path.join(os.path.dirname(old_path), new_base + ext)
             if new_path == old_path: dlg.destroy(); return
@@ -3548,13 +3550,14 @@ class DeepBrowser:
         """Ruota immagine in thread separato e aggiorna la thumbnail."""
         def _do():
             try:
-                img = Image.open(item["path"])
-                rotated = img.rotate(-degrees, expand=True)
-                fmt = img.format or "JPEG"
-                kw = {}
-                if fmt in ("JPEG","JPG"):
-                    kw = {"quality":95,"subsampling":0}
-                rotated.save(item["path"], format=fmt, **kw)
+                from image_sorter import rotate_image_file
+                rotate_image_file(item["path"], degrees)
+                # Annullabile con Ctrl+Z, come dalla finestra principale
+                if self.sorter:
+                    self.win.after(0, lambda p=item["path"]: (
+                        self.sorter.history.append(("rotated", p, degrees)),
+                        self.sorter._show_image()
+                        if self.sorter._current_file() == p else None))
                 # Invalida cache e ricarica thumbnail
                 key = (item["path"], self._tw(), self._th())
                 _thumb_cache.pop(key, None)
@@ -3601,28 +3604,9 @@ class DeepBrowser:
                     parent=self.win) if self.sorter else False): return
         def _do():
             try:
-                img = Image.open(old_path)
-                img.load()
-                if self.sorter:
-                    from image_sorter import (convert_keep_existing,
-                                              convert_discard_original)
-                    convert_keep_existing(new_path, self.sorter.config)
-                if fmt == "jpg":
-                    if img.mode in ("RGBA","P","LA"):
-                        bg = Image.new("RGB", img.size, (255,255,255))
-                        if img.mode == "P": img = img.convert("RGBA")
-                        bg.paste(img, mask=img.split()[-1]
-                                 if img.mode in ("RGBA","LA") else None)
-                        img = bg
-                    elif img.mode != "RGB": img = img.convert("RGB")
-                    img.save(new_path, "JPEG", quality=95, subsampling=0)
-                else:
-                    img.convert("RGB").save(new_path, "GIF")
-                if self.sorter:
-                    convert_discard_original(old_path, new_path,
-                                             self.sorter.config)
-                else:
-                    send_to_trash(old_path)
+                from image_sorter import convert_image_file
+                convert_image_file(old_path, new_path, fmt,
+                                   self.sorter.config if self.sorter else {})
                 item["path"] = new_path
                 _thumb_cache.pop((old_path, self._tw(), self._th()), None)
                 cell = item.get("_cell")
@@ -3849,6 +3833,8 @@ class DeepBrowser:
             os.makedirs(dest_dir, exist_ok=True)
             orig_path = item["path"]
             dst = os.path.join(dest_dir, os.path.basename(orig_path))
+            if os.path.realpath(dst) == os.path.realpath(orig_path):
+                return           # e' gia' in quella cartella
             if os.path.exists(dst):
                 base, ext = os.path.splitext(os.path.basename(orig_path))
                 import time

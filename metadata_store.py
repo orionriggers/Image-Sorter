@@ -35,11 +35,12 @@ LIMITE NOTO (non risolto in questo step, da valutare se necessario):
 
 import os
 import json
+import shutil
 import threading
 import time
 import atexit
 
-VERSION = "1.3.2"
+VERSION = "1.3.3"
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -126,6 +127,13 @@ def _load():
                             clean.append(t)
                     groups[gname] = clean
     except Exception:
+        # Illeggibile: una copia prima che il prossimo salvataggio lo
+        # sovrascriva vuoto, perdendo tutti i voti e i tag.
+        try:
+            shutil.copy2(METADATA_FILE, METADATA_FILE + ".rovinato-"
+                         + time.strftime("%Y%m%d-%H%M%S"))
+        except Exception:
+            pass
         data = {}
         recency = {}
         registry = None

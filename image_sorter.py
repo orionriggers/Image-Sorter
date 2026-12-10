@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Image Sorter
 # Python 3.8+ / tkinter / Linux
-VERSION = "1.47.28"
+VERSION = "1.47.29"
 #
 # Struttura classi:
 #   DuplicateFinder     — ricerca doppioni (3 tab: SHA256, rapida, A vs B)
@@ -391,7 +391,7 @@ def move_to_transit(filepath, config):
     # sul percorso vecchio, un ripristino li lascerebbe orfani.
     if _METADATA_STORE_AVAILABLE:
         metadata_store.rename_path(filepath, dest)
-    _transit_enforce_limit(config)
+    _transit_enforce_limit(config, keep=dest)
     return dest
 
 
@@ -505,7 +505,7 @@ def _transit_dir_size(config):
     return total
 
 
-def _transit_enforce_limit(config):
+def _transit_enforce_limit(config, keep=None):
     """Se la cartella di transito supera il limite configurato, invia al
     VERO cestino di sistema i file più vecchi finché si rientra nel
     limite. A differenza del backup crop, qui NON si cancella mai nulla
@@ -518,7 +518,10 @@ def _transit_enforce_limit(config):
     aged = []
     for fp in files:
         try:
-            aged.append((os.path.getmtime(fp), fp))
+            # ctime = quando e' arrivato nel cestino. mtime e' la data
+            # della foto: una vecchia appena cestinata partiva per prima,
+            # e Ctrl+Z non la ritrovava piu'.
+            aged.append((os.path.getctime(fp), fp))
         except OSError:
             pass
     aged.sort()
@@ -529,6 +532,8 @@ def _transit_enforce_limit(config):
     for _, fp in aged:
         if total <= limit:
             break
+        if fp == keep:
+            continue     # appena cestinato: Ctrl+Z deve ritrovarlo
         try:
             sz = os.path.getsize(fp)
         except OSError:
@@ -593,7 +598,7 @@ def _dnd_parse(data):
     result = []
     for a, b in pairs:
         p = a or b
-        if p.startswith("file://"): p = p[7:]
+        if p.startswith("file://"): p = urllib.parse.unquote(p[7:])
         if p: result.append(p)
     return result
 
@@ -1311,6 +1316,7 @@ def load_thumbnail(filepath, size):
             if img.width * img.height > 4000 * 4000:
                 img.thumbnail((2000, 2000), Image.Resampling.NEAREST)
             img.thumbnail((size, size), Image.Resampling.LANCZOS)
+            img = upright(img)
             img = img.copy()  # stacca dai pixel originali
             # Il file descriptor viene rilasciato dal GC — img.close() invalida i pixel
 
@@ -1802,19 +1808,187 @@ def open_for_crop(filepath):
     if is_video(filepath) or is_pdf(filepath):
         return None
     try:
-        img = Image.open(filepath)
-        img.load()
-        return img
+        return open_upright(filepath)
     except Exception:
         return None
 
-def _pymupdf_available():
-    """Controlla se PyMuPDF (fitz) è installato."""
+
+def upright(img):
+    """Immagine gia' aperta -> girata come la si vede a schermo secondo
+    l'orientamento EXIF (le foto del telefono spesso sono salvate di lato
+    con un'etichetta "girami"). Conserva .format, che Pillow perde."""
     try:
-        import fitz  # noqa
-        return True
-    except ImportError:
-        return False
+        if img.getexif().get(0x0112, 1) in (2, 3, 4, 5, 6, 7, 8):
+            fmt = img.format
+            img = ImageOps.exif_transpose(img)
+            img.format = fmt
+    except Exception:
+        pass
+    return img
+
+
+def open_upright(filepath):
+    """Apre e decodifica un'immagine nel verso in cui la si vede. Da usare
+    in ogni modifica (ritaglio, rotazione, ridimensionamento,
+    conversione): sui dati grezzi la foto del telefono risulta di lato."""
+    img = Image.open(filepath)
+    img.load()
+    return upright(img)
+
+
+def image_size_upright(filepath):
+    """(larghezza, altezza) come si vede a schermo, senza decodificare."""
+    with Image.open(filepath) as img:
+        w, h = img.size
+        try:
+            if img.getexif().get(0x0112, 1) in (5, 6, 7, 8):
+                w, h = h, w
+        except Exception:
+            pass
+    return w, h
+
+
+# Una scrittura alla volta: due rotazioni rapide dello stesso file girano
+# in due thread, e la seconda deve partire dal risultato della prima.
+image_write_lock = threading.RLock()
+
+
+def save_image(new, src, path, fmt=None):
+    """Salva su path l'immagine modificata "new", ricavata da "src"
+    (aperta con open_upright), conservando data di scatto, posizione GPS
+    e profilo colore: Pillow da solo li butta via. Scrive prima un file
+    temporaneo, quindi un errore a meta' non rovina l'originale."""
+    fmt = (fmt or src.format or "JPEG").upper()
+    if fmt in ("JPG", "MPO"):      # MPO = JPEG di alcuni telefoni
+        fmt = "JPEG"
+    kw = {}
+    if fmt == "JPEG":
+        kw = {"quality": 95, "subsampling": 0}
+    elif fmt == "WEBP":
+        kw = {"quality": 95}
+        try:
+            with open(src.filename, "rb") as fh:
+                if b"VP8L" in fh.read(4096):
+                    kw = {"lossless": True}
+        except Exception:
+            pass
+    elif fmt == "AVIF":
+        kw = {"quality": 90}
+    icc = src.info.get("icc_profile")
+    if icc and (new.mode == src.mode or (
+            new.mode == "RGB" and src.mode in ("RGBA", "P"))):
+        kw["icc_profile"] = icc
+    if fmt in ("JPEG", "PNG", "TIFF") and src.info.get("dpi"):
+        kw["dpi"] = src.info["dpi"]
+    exif = None
+    if fmt in ("JPEG", "PNG", "WEBP", "AVIF", "HEIF"):
+        try:
+            ex = src.getexif()
+            if len(ex):
+                if 0x0112 in ex:
+                    ex[0x0112] = 1     # i pixel sono gia' dritti
+                exif = ex.tobytes()
+        except Exception:
+            exif = None
+    path = os.path.realpath(path)
+    tmp = os.path.join(os.path.dirname(path),
+                       f".{os.getpid()}-{threading.get_ident()}.imgtmp")
+
+    def _write(dest):
+        if exif:
+            try:
+                new.save(dest, format=fmt, exif=exif, **kw)
+                return
+            except Exception:
+                pass    # dati EXIF malformati o troppo lunghi: senza
+        new.save(dest, format=fmt, **kw)
+
+    with image_write_lock:
+        try:
+            open(tmp, "wb").close()
+        except OSError:
+            _write(path)     # cartella non scrivibile, il file si'
+            return
+        try:
+            _write(tmp)
+            if os.path.exists(path):
+                shutil.copymode(path, tmp)
+            else:
+                # permessi normali di un file nuovo
+                _u = os.umask(0)
+                os.umask(_u)
+                os.chmod(tmp, 0o666 & ~_u)
+            os.replace(tmp, path)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+
+
+def rotate_image_file(filepath, degrees):
+    """Ruota il file di degrees gradi in senso orario. Le animazioni si
+    rifiutano: resterebbe solo il primo fotogramma, senza ritorno."""
+    with image_write_lock:
+        img = open_upright(filepath)
+        if (getattr(img, "is_animated", False)
+                and img.format in ("GIF", "WEBP", "PNG", "AVIF")):
+            raise ValueError("immagine animata: ruotandola resterebbe "
+                             "solo il primo fotogramma")
+        save_image(img.rotate(-degrees, expand=True), img, filepath)
+
+
+def convert_image_file(filepath, new_path, fmt, config):
+    """Converte filepath in new_path ("jpg" o "gif"); l'originale e un
+    eventuale file sovrascritto vanno nel cestino di transito."""
+    with image_write_lock:
+        src = open_upright(filepath)
+        img = src
+        if fmt == "jpg":
+            if src.format == "JPEG":
+                img = None      # gia' JPEG: copia identica, senza perdite
+            elif img.mode in ("RGBA", "P", "LA", "PA"):
+                if img.mode != "LA":
+                    img = img.convert("RGBA")
+                bg = Image.new("RGB", img.size, (255, 255, 255))
+                bg.paste(img, mask=img.split()[-1])
+                img = bg
+            elif img.mode in ("I", "F") or img.mode.startswith("I;16"):
+                img = _to_8bit_gray(img).convert("RGB")
+            elif img.mode != "RGB":
+                img = img.convert("RGB")
+        elif img.mode not in ("RGB", "RGBA", "P"):
+            img = img.convert("RGB")
+        if new_path != filepath:
+            convert_keep_existing(new_path, config)
+        if img is None:
+            shutil.copy2(filepath, new_path)
+        elif fmt == "jpg":
+            save_image(img, src, new_path, "JPEG")
+        else:
+            img.save(new_path, "GIF")
+        convert_discard_original(filepath, new_path, config)
+
+
+def unique_path(path):
+    """path, o path_1, path_2... se il nome e' gia' occupato."""
+    if not os.path.lexists(path):
+        return path
+    base, ext = os.path.splitext(path)
+    i = 1
+    while os.path.lexists(f"{base}_{i}{ext}"):
+        i += 1
+    return f"{base}_{i}{ext}"
+
+
+def restore_file(cur, orig):
+    """Annulla uno spostamento: riporta cur in orig, con rating e tag. Se
+    nel frattempo li' e' nato un altro file non lo sovrascrive: usa un
+    nome libero. Ritorna il percorso finale."""
+    os.makedirs(os.path.dirname(orig) or ".", exist_ok=True)
+    target = unique_path(orig)
+    shutil.move(cur, target)
+    if _METADATA_STORE_AVAILABLE:
+        metadata_store.rename_path(cur, target)
+    return target
 
 
 def get_pdf_page_count(filepath):
@@ -2520,7 +2694,7 @@ def load_config():
     if not os.path.isfile(CONFIG_FILE):
         return default
     try:
-        with open(CONFIG_FILE) as f:
+        with open(CONFIG_FILE, encoding="utf-8") as f:
             data = json.load(f)
         if "presets" not in data:
             # Vecchio formato piatto
@@ -2534,6 +2708,7 @@ def load_config():
             data["active_preset"] = next(iter(data["presets"]))
         return normalize_config_paths(data)
     except Exception:
+        keep_broken_file(CONFIG_FILE)
         return default
 
 def _json_is_flat_leaf(v):
@@ -2620,6 +2795,39 @@ CONFIG_NOTE = (
     "in quella finestra, il secondo 'Pagina 2', e cosi' via)."
 )
 
+def write_text_atomic(path, text):
+    """Scrive un file di testo tutto o niente: prima su un file
+    temporaneo accanto, poi lo scambia. Una chiusura improvvisa, o
+    un'altra istanza che legge in quel momento, non trova mai un file
+    a meta'."""
+    path = os.path.realpath(path)
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def keep_broken_file(path):
+    """File di dati illeggibile: ne tiene una copia ("...rovinato-data")
+    prima che il prossimo salvataggio lo sovrascriva con i valori
+    predefiniti, perdendo preset o storico per sempre."""
+    try:
+        copia = f"{path}.rovinato-{time.strftime('%Y%m%d-%H%M%S')}"
+        if not os.path.exists(copia):
+            shutil.copy2(path, copia)
+        log_error(f"File illeggibile: {path}\nCopia in: {copia}",
+                  tag="dati")
+    except Exception:
+        pass
+
+
 def save_config(data):
     # La nota va in testa e si aggiorna ad ogni salvataggio: se data
     # contiene gia' una "_note" (riletta da un salvataggio precedente),
@@ -2629,8 +2837,7 @@ def save_config(data):
     for k, v in data.items():
         if k != "_note":
             out[k] = v
-    with open(CONFIG_FILE, "w") as f:
-        f.write(_json_pretty(out))
+    write_text_atomic(CONFIG_FILE, _json_pretty(out))
 
 def _auto_backup_snapshot():
     """Copia di sicurezza automatica e silenziosa di config, storico e
@@ -2848,7 +3055,7 @@ def load_history():
                 data = json.load(f)
                 return data if isinstance(data, list) else []
     except Exception:
-        pass
+        keep_broken_file(HISTORY_FILE)
     return []
 
 # Lock per serializzare le scritture sul file storico: la miniatura viene
@@ -2867,8 +3074,10 @@ def save_history(entries):
             for old_entry in entries[:-HISTORY_MAX]:
                 _delete_history_thumb(old_entry)
             entries = entries[-HISTORY_MAX:]
-        with open(HISTORY_FILE, "w", encoding="utf-8") as f:
-            json.dump(entries, f, indent=2, ensure_ascii=False)
+        # Una voce per riga: con indent= Python usa il codificatore lento,
+        # oltre meta' del tempo di ogni tasto preset.
+        write_text_atomic(HISTORY_FILE, "[\n" + ",\n".join(
+            json.dumps(e, ensure_ascii=False) for e in entries) + "\n]\n")
     except Exception:
         pass
 
@@ -3090,7 +3299,9 @@ def make_crop_backup(filepath, config):
         fname     = os.path.basename(filepath)
         base, ext = os.path.splitext(fname)
         ts        = datetime.datetime.now().strftime("%H%M%S")
-        dest      = os.path.join(day_dir, f"{base}_{ts}{ext}")
+        # unique_path: due "IMG_1.jpg" di cartelle diverse nello stesso
+        # secondo si sovrascrivevano il backup a vicenda
+        dest      = unique_path(os.path.join(day_dir, f"{base}_{ts}{ext}"))
         shutil.copy2(filepath, dest)
         # copy2 preserva la mtime del file ORIGINALE (es. una vecchia
         # foto/screenshot con data del 2024): senza questo reset,
@@ -4415,6 +4626,9 @@ if _DEEP_BROWSER_AVAILABLE and _METADATA_STORE_AVAILABLE:
     # mezzo). Confermato confrontando le identita' di oggetto con un
     # test reale, non assunto dal solo leggere il codice.
     _db_mod.attach_rating_overlay = attach_rating_overlay
+
+
+_rating_font_size = {}   # (id finestra, corpo) -> (larg., alt.) di "*"
 
 
 def rating_row_sizes(cell_width):
@@ -9378,7 +9592,7 @@ class FolderBrowser:
         MANTENENDO lo stesso mtime (es. shutil.copy2, che lo preserva
         deliberatamente) manterrebbe altrimenti la miniatura vecchia.
         Stesso pattern di invalidazione già in uso altrove nel programma
-        (keys_to_del + del _thumb_cache[k]).
+        (keys_to_del + _thumb_cache.pop(k, None)).
 
         Il nodo dell'albero della cartella corrente viene ricaricato con
         _refresh_current_tree_node() (solo quel nodo), non con la
@@ -9399,7 +9613,7 @@ class FolderBrowser:
             keys_to_del = [k for k in _thumb_cache
                           if os.path.dirname(os.path.normpath(k[0])) == _norm]
             for k in keys_to_del:
-                del _thumb_cache[k]
+                _thumb_cache.pop(k, None)
         except Exception:
             pass
         try:
@@ -11872,8 +12086,8 @@ class FolderBrowser:
         mostrata (ritaglio salvato con nuovo nome) serve invece una cella
         in piu': si ricarica la cartella."""
         with _thumb_cache_lock:
-            for k in [k for k in _thumb_cache if k[0] == fpath]:
-                del _thumb_cache[k]
+            for k in [k for k in list(_thumb_cache) if k[0] == fpath]:
+                _thumb_cache.pop(k, None)
         if fpath in self._cell_refs:
             self._start_thumb_worker([fpath], self._thumb_size,
                                      getattr(self, "_thumb_gen", 0))
@@ -13297,35 +13511,59 @@ class FolderBrowser:
         rating_row_sizes(), che sceglie la combinazione in base alla
         larghezza cella reale (misurata con Tk, non a occhio)."""
         _star_fs, _dot_sz, _gap, _dot_pad, _row_h = rating_row_sizes(self._thumb_size)
+        # UN Canvas solo, non cinque Label e cinque Canvas: erano piu' di
+        # dieci widget a cella, il grosso del tempo per aprire una
+        # cartella da migliaia di file.
         row = tk.Frame(cell, bg=PANEL_COLOR)
         row.pack()
         cell._rating_row = row
-
-        stars_f = tk.Frame(row, bg=PANEL_COLOR)
-        stars_f.pack(side="left", padx=(0, _gap))
-        cell._rating_stars = []
-        cur = metadata_store.get_meta(fpath)["rating"]
+        _key = (id(self.win), _star_fs)
+        _m = _rating_font_size.get(_key)
+        if _m is None:
+            _f = tkfont.Font(root=self.win,
+                             font=("TkFixedFont", _star_fs, "bold"))
+            _m = _rating_font_size[_key] = (
+                _f.measure("*") + 4, _f.metrics("linespace") + 4)
+        _sw, _sh = _m                   # una stella
+        _dw = _dot_sz + 2 * _dot_pad    # un pallino
+        _x0 = 5 * _sw + _gap            # dove cominciano i pallini
+        _h = max(_sh, _dot_sz)
+        cv = tk.Canvas(row, width=_x0 + 5 * _dw, height=_h, bg=PANEL_COLOR,
+                       highlightthickness=0, bd=0, cursor="hand2")
+        cv.pack()
+        cell._rating_cv = cv
+        meta = metadata_store.get_meta(fpath)
         for _i in range(1, 6):
-            _fg = HUD_CYAN if cur >= _i else MUTED_COLOR
-            _star = tk.Label(stars_f, text="*", font=("TkFixedFont", _star_fs, "bold"),
-                             bg=PANEL_COLOR, fg=_fg, cursor="hand2")
-            _star.pack(side="left")
+            cv.create_text((_i - 1) * _sw + 2, _h // 2, anchor="w", text="*",
+                           font=("TkFixedFont", _star_fs, "bold"),
+                           tags=f"s{_i}",
+                           fill=(HUD_CYAN if meta["rating"] >= _i
+                                 else MUTED_COLOR))
+        _r, _cy = _dot_sz // 2 - 1, (_h - _dot_sz) // 2 + _dot_sz // 2
+        for _i, (_cid, _name, _hex) in enumerate(metadata_store.COLOR_LABELS):
+            _cx = _x0 + _i * _dw + _dot_pad + _dot_sz // 2
+            cv.create_oval(_cx - _r, _cy - _r, _cx + _r, _cy + _r,
+                           tags=f"c{_cid}")
+            self._paint_cell_dot(cv, _cid, _hex, _cid in meta["colors"])
+
+        def _click(e, c=cell, p=fpath):
             # Il file si legge da cell._fpath al momento del click: la
             # cella puo' passare a un altro file (sorveglianza cartella).
-            _star.bind("<Button-1>",
-                       lambda e, i=_i, c=cell, p=fpath:
-                           self._click_rating_star(getattr(c, "_fpath", p), i))
-            cell._rating_stars.append(_star)
+            fp = getattr(c, "_fpath", p)
+            if 0 <= e.x < 5 * _sw:
+                self._click_rating_star(fp, e.x // _sw + 1)
+            elif e.x >= _x0:
+                n = (e.x - _x0) // _dw
+                if n < len(metadata_store.COLOR_LABELS):
+                    self._click_colorlabel_dot(
+                        fp, metadata_store.COLOR_LABELS[n][0])
+        cv.bind("<Button-1>", _click)
 
-        dots_f = tk.Frame(row, bg=PANEL_COLOR)
-        dots_f.pack(side="left")
-        cur_colors = metadata_store.get_meta(fpath)["colors"]
-        cell._color_dots = draw_colorlabel_dots(
-            dots_f, cur_colors,
-            lambda cid, c=cell, p=fpath:
-                self._click_colorlabel_dot(getattr(c, "_fpath", p), cid),
-            size=_dot_sz, pad=_dot_pad)
-        cell._rating_dot_size = _dot_sz   # per il repaint in _refresh_rating_row
+    @staticmethod
+    def _paint_cell_dot(cv, cid, hexcol, filled):
+        """Pallino colore di una cella: pieno, o solo il contorno."""
+        cv.itemconfig(f"c{cid}", outline=hexcol, width=1 if filled else 2,
+                      fill=hexcol if filled else PANEL_COLOR)
 
     def _click_rating_star(self, fpath, i):
         """Click su una stella: se il file cliccato fa parte di una
@@ -13375,18 +13613,18 @@ class FolderBrowser:
         cell = self._cell_refs.get(fpath)
         if cell is not None and cell.winfo_exists():
             meta = metadata_store.get_meta(fpath)
-            stars = getattr(cell, "_rating_stars", None)
-            if stars:
-                cur = meta["rating"]
-                for _idx, _star in enumerate(stars, start=1):
-                    try:
-                        _star.config(fg=HUD_CYAN if cur >= _idx else MUTED_COLOR)
-                    except Exception:
-                        pass
-            dots = getattr(cell, "_color_dots", None)
-            if dots:
-                repaint_colorlabel_dots(dots, meta["colors"],
-                                        size=getattr(cell, "_rating_dot_size", 8))
+            cv = getattr(cell, "_rating_cv", None)
+            try:
+                if cv is not None and cv.winfo_exists():
+                    for _i in range(1, 6):
+                        cv.itemconfig(f"s{_i}", fill=(
+                            HUD_CYAN if meta["rating"] >= _i
+                            else MUTED_COLOR))
+                    for _cid, _name, _hex in metadata_store.COLOR_LABELS:
+                        self._paint_cell_dot(cv, _cid, _hex,
+                                             _cid in meta["colors"])
+            except tk.TclError:
+                pass
         if (getattr(self, "_preview_visible", False)
                 and fpath == getattr(self, "_preview_current_path", None)):
             self._refresh_preview_rating()
@@ -15171,22 +15409,33 @@ class FolderBrowser:
             return
         folder_name = os.path.basename(folder_path)
         dest = os.path.join(dest_dir, folder_name)
-        if os.path.normpath(folder_path) == os.path.normpath(dest_dir):
+        _src = os.path.realpath(folder_path)
+        _dst = os.path.realpath(dest_dir)
+        if _dst == _src or _dst == os.path.dirname(_src):
             self._status_msg("Destinazione uguale alla posizione attuale.", HIGHLIGHT)
             return
+        if _dst.startswith(_src + os.sep):
+            self._status_msg("Non si puo' spostare una cartella dentro se stessa.",
+                             HIGHLIGHT)
+            return
         if os.path.exists(dest):
-            answer = self._hud_yesno(
-                "Cartella esistente",
-                "Esiste gia una cartella con lo stesso nome.\nSovrascrivere?",
-                yes_label="Sovrascrivi", no_label="Annulla",
-                parent=self.win)
-            if not answer:
+            # Mai "sovrascrivere": shutil.move su una cartella esistente
+            # ci finiva DENTRO (dest/nome), con rating e tag sul percorso
+            # sbagliato.
+            dest = unique_path(dest)
+            if not self._hud_yesno(
+                    "Cartella esistente",
+                    "Esiste gia una cartella con lo stesso nome.\n"
+                    f"Spostarla come:\n{os.path.basename(dest)} ?",
+                    yes_label="Sposta", no_label="Annulla",
+                    parent=self.win):
                 return
         try:
             os.makedirs(dest_dir, exist_ok=True)
             shutil.move(folder_path, dest)
             if _METADATA_STORE_AVAILABLE:
                 metadata_store.rename_path_prefix(folder_path, dest)
+            self.sorter.history.append(("moved_folder", folder_path, dest))
             self._status_msg(folder_name + "  ->  " + dest_label + "  (" + dest_dir + ")", SUCCESS)
             parent = os.path.dirname(folder_path)
             self._load_thumbnails(parent)
@@ -15265,7 +15514,7 @@ class FolderBrowser:
         entry.bind("<<Paste>>", _paste_replace)
 
         def _save():
-            new_name = var.get().strip()
+            new_name = sanitize_name(var.get())
             if not new_name or new_name == old_name:
                 win.destroy()
                 return
@@ -15280,7 +15529,9 @@ class FolderBrowser:
                 win.destroy()
                 # Aggiorna la cartella corrente se necessario
                 _was_viewing = None
-                if self._current_folder and self._current_folder.startswith(folder_path):
+                if self._current_folder and (
+                        self._current_folder + os.sep).startswith(
+                            folder_path.rstrip(os.sep) + os.sep):
                     self._current_folder = self._current_folder.replace(
                         folder_path, new_path, 1)
                     _was_viewing = self._current_folder
@@ -15390,7 +15641,7 @@ class FolderBrowser:
         entry.bind("<<Paste>>", _paste_replace)
 
         def _save():
-            new_base = var.get().strip()
+            new_base = sanitize_name(var.get())
             if not new_base:
                 msg.config(text="Nome non valido.")
                 return
@@ -17070,7 +17321,7 @@ class CropOverlay:
         if pre and pre[0] == self.filepath:
             self.orig_img = pre[1]
         else:
-            self.orig_img = Image.open(self.filepath)
+            self.orig_img = open_upright(self.filepath)
         self.iw, self.ih = self.orig_img.size
 
         # Voce "Originale": proporzioni identiche all'immagine di
@@ -18331,8 +18582,7 @@ class CropOverlay:
                 if pre and pre[0] == new_path:
                     img = pre[1]
                 else:
-                    img = Image.open(new_path)
-                    img.load()
+                    img = open_upright(new_path)
                 iw, ih = img.size
             except Exception:
                 # File non apribile come immagine (video/PDF nella lista
@@ -18476,8 +18726,6 @@ class CropOverlay:
     def _write_crop(self, cropped, dest):
         """Scrive il ritaglio su dest: backup (se sovrascrive l'originale),
         salvataggio, aggiornamento Naviga, memoria selezione, storia."""
-        fmt = self.orig_img.format or "JPEG"
-        kw  = {"quality":95,"subsampling":0} if fmt in ("JPEG","JPG") else {}
         if dest == self.filepath:
             # Sovrascrittura dell'originale: serve un vero backup
             # per poter tornare indietro.
@@ -18498,7 +18746,7 @@ class CropOverlay:
             # serve nessun backup: per togliere la nuova copia
             # basta eliminarla come un file qualunque.
             backup = None
-        cropped.save(dest, format=fmt, **kw)
+        save_image(cropped, self.orig_img, dest)
         # Naviga aperta: miniatura e anteprima del file si aggiornano
         # subito (o compare la cella del file salvato con nuovo nome).
         self.sorter._notify_browser_file_changed(dest)
@@ -18556,15 +18804,24 @@ class CropOverlay:
         # dlg.grab_set()  # rimosso: bloccava altri programmi
         dlg.attributes("-topmost", True)
         hud_apply(dlg)
-        # Disabilita Return per fullscreen mentre il dialog è aperto
-        self.sorter.root.unbind_all("<Return>")
-        dlg.bind("<Destroy>", lambda e: self.sorter.root.bind_all(
-            "<Return>", lambda ev=None: (
-                self.sorter._toggle_fullscreen()
-                if not any(isinstance(w, tk.Toplevel) and w.winfo_viewable()
-                           and w.grab_status() == "global"
-                           for w in self.sorter.root.winfo_children())
-                else None)))
+        # Invio e' del dialogo finche' e' aperto; chiuso, torna quello di
+        # prima (anche col ritaglio chiuso dal salvataggio).
+        _ret = {k: self.sorter.root.bind_all(k)
+                for k in ("<Return>", "<KP_Enter>")}
+        _root_ret = {k: self.sorter.root.bind(k) for k in _ret}
+        for _k in _ret:
+            self.sorter.root.unbind_all(_k)
+            self.sorter.root.unbind(_k)
+
+        def _ret_back(e):
+            if e.widget is not dlg:
+                return
+            for _k, _v in _ret.items():
+                if _v:
+                    self.sorter.root.bind_all(_k, _v)
+                if _root_ret[_k] and self._active:
+                    self.sorter.root.bind(_k, _root_ret[_k])
+        dlg.bind("<Destroy>", _ret_back)
 
         # Info dimensioni
         w, h = cropped.size
@@ -18666,8 +18923,9 @@ class CropOverlay:
                   command=dlg.destroy
                   ).pack(side="left", ipady=5, fill="x", expand=True)
 
-        entry.bind("<Return>", lambda e: _save(False))
-        entry.bind("<Escape>", lambda e: dlg.destroy())
+        for _k in ("<Return>", "<KP_Enter>"):
+            entry.bind(_k, lambda e: _save(False) or "break")
+        entry.bind("<Escape>", lambda e: dlg.destroy() or "break")
 
 # =============================================================================
 # STREAM DECK INTEGRATION
@@ -22659,13 +22917,14 @@ class SettingsDialog:
                 self.sorter._show_toast("Seleziona almeno un'operazione",
                                          color=WARNING, duration=1200)
                 return
-            entries_now = load_history()
             errors = []
             done = 0
             undone_idxs = []
             for i in idxs:
-                if 0 <= i < len(entries_now):
-                    e = entries_now[i]
+                if 0 <= i < len(entries):
+                    # "entries" e' l'elenco mostrato: riletto da disco dopo
+                    # altri annullamenti, gli indici indicherebbero altro
+                    e = entries[i]
                     n, err = self._history_do_undo(e)
                     done += n
                     errors.extend(err)
@@ -22674,10 +22933,14 @@ class SettingsDialog:
             # Rimuovi in ordine decrescente
             with _history_lock:
                 entries_now = load_history()
-                for i in sorted(idxs, reverse=True):
-                    if 0 <= i < len(entries_now):
-                        _delete_history_thumb(entries_now[i])
-                        entries_now.pop(i)
+                # Solo quelle davvero annullate: prima sparivano dallo
+                # Storico anche le altre, e non si poteva piu' riprovare.
+                _via = [entries[i] for i in undone_idxs]
+                _ids = {x.get("id") for x in _via if x.get("id")}
+                for x in list(entries_now):
+                    if (x.get("id") in _ids if x.get("id") else x in _via):
+                        _delete_history_thumb(x)
+                        entries_now.remove(x)
                 save_history(entries_now)
             if done:
                 self.sorter._show_toast(
@@ -22865,10 +23128,9 @@ class SettingsDialog:
                      else os.path.join(dest, os.path.basename(orig)))
                 if os.path.isfile(d):
                     try:
-                        os.makedirs(os.path.dirname(orig), exist_ok=True)
-                        _sh.move(d, orig)
+                        self._history_refresh_windows(
+                            d, restore_file(d, orig))
                         done += 1
-                        self._history_refresh_windows(d, orig)
                     except Exception as ex:
                         errors.append(str(ex))
 
@@ -22883,8 +23145,7 @@ class SettingsDialog:
                 if not cur or not os.path.isfile(cur) or os.path.exists(orig):
                     continue
                 try:
-                    os.makedirs(os.path.dirname(orig), exist_ok=True)
-                    _sh.move(cur, orig)
+                    restore_file(cur, orig)
                     done += 1
                 except Exception as ex:
                     errors.append(str(ex))
@@ -22954,9 +23215,9 @@ class SettingsDialog:
                     _sh.copy2(backup, orig)
                     os.remove(backup)
                     # Invalida cache thumbnail
-                    keys_to_del = [k for k in _thumb_cache if k[0] == orig]
+                    keys_to_del = [k for k in list(_thumb_cache) if k[0] == orig]
                     for k in keys_to_del:
-                        del _thumb_cache[k]
+                        _thumb_cache.pop(k, None)
                     done += 1
                     # Ricarica se è il file corrente
                     if self.sorter._current_file() == orig:
@@ -22993,6 +23254,12 @@ class SettingsDialog:
         if done:
             with _history_lock:
                 entries = load_history()
+                # Per id, non per posizione: annullata una riga, quelle
+                # successive scalano e si toglieva la voce sbagliata.
+                _id = entry.get("id")
+                if _id:
+                    idx = next((i for i, x in enumerate(entries)
+                                if x.get("id") == _id), -1)
                 if 0 <= idx < len(entries):
                     _delete_history_thumb(entries[idx])
                     entries.pop(idx)
@@ -23297,6 +23564,12 @@ class SettingsDialog:
                 if os.path.isfile(CONFIG_FILE):
                     _sh.copy2(CONFIG_FILE, CONFIG_FILE + ".bak")
                 _sh.copy2(path, CONFIG_FILE)
+                # Anche in memoria: altrimenti il primo salvataggio (o la
+                # chiusura) riscriveva le impostazioni vecchie sopra a
+                # quelle appena importate.
+                _nuova = load_config()
+                self.config.clear()
+                self.config.update(_nuova)
             self.sorter._show_toast(T("cfg_import_ok", lang), duration=4000)
         except Exception as ex:
             self.sorter._hud_alert(T(key,lang),
@@ -23332,7 +23605,7 @@ class SettingsDialog:
                 # esiste sempre e non è mai vuota -> crash [Errno 39].
                 old_path = resolve_path(old_slots[k])
                 new_resolved = os.path.join(BASE_DEST, raw_label)
-                if old_path != new_resolved and os.path.isdir(old_path) and old_path.startswith(BASE_DEST):
+                if old_path != new_resolved and os.path.isdir(old_path) and old_path.startswith(BASE_DEST + os.sep):
                     try:
                         os.rename(old_path, new_resolved)
                         if _METADATA_STORE_AVAILABLE:
@@ -24408,6 +24681,9 @@ class ImageSorter:
             return None
         if not os.path.isfile(filepath):
             return None
+        if os.path.realpath(dest_dir) == os.path.realpath(
+                os.path.dirname(filepath)):
+            return None      # e' gia' li': diventerebbe solo "nome_1"
         try:
             os.makedirs(dest_dir, exist_ok=True)
         except PermissionError:
@@ -24538,7 +24814,7 @@ class ImageSorter:
         self.images[:]  = [nuovo.get(p, p) for p in self.images]
         self.skipped[:] = [nuovo.get(p, p) for p in self.skipped]
         vecchi_nuovi = set(nuovo) | set(nuovo.values())
-        for k in [k for k in _thumb_cache if k[0] in vecchi_nuovi]:
+        for k in [k for k in list(_thumb_cache) if k[0] in vecchi_nuovi]:
             _thumb_cache.pop(k, None)
         if cur in nuovo:
             self.root.after(50, self._show_image)
@@ -24599,9 +24875,7 @@ class ImageSorter:
                 btn.config(bg=ACCENT_COLOR, fg=TEXT_COLOR)
                 return
             try:
-                orig_img = Image.open(filepath)
-                orig_w, orig_h = orig_img.size
-                orig_img.close()
+                orig_w, orig_h = image_size_upright(filepath)
             except Exception:
                 btn.config(bg=ACCENT_COLOR, fg=TEXT_COLOR)
                 return
@@ -24942,8 +25216,7 @@ class ImageSorter:
         if not filepath or not os.path.isfile(filepath):
             return
         try:
-            img = Image.open(filepath)
-            iw, ih = img.size
+            iw, ih = image_size_upright(filepath)
         except Exception:
             return
         cw = max(self.canvas.winfo_width(), 100)
@@ -24964,8 +25237,7 @@ class ImageSorter:
         if not filepath or not os.path.isfile(filepath):
             return
         try:
-            img = Image.open(filepath)
-            iw, ih = img.size
+            iw, ih = image_size_upright(filepath)
         except Exception:
             return
         cw = max(self.canvas.winfo_width(), 100)
@@ -25121,24 +25393,7 @@ class ImageSorter:
                         if hasattr(img, "draft"):
                             img.draft("RGB", (draft_w * 2, draft_h * 2))
                         img.load()
-                        # Rotazione automatica da EXIF Orientation
-                        try:
-                            from PIL.ExifTags import TAGS
-                            exif_raw = img._getexif()
-                            if exif_raw:
-                                orient_tag = next(
-                                    (k for k,v in TAGS.items() if v=="Orientation"),
-                                    None)
-                                orient = exif_raw.get(orient_tag) if orient_tag else None
-                                rotation_map = {
-                                    3: 180, 6: 270, 8: 90,
-                                    # 2,4,5,7 = flip — rari nelle foto, gestiamo solo rotazione
-                                }
-                                if orient in rotation_map:
-                                    img = img.rotate(rotation_map[orient],
-                                                     expand=True)
-                        except Exception:
-                            pass
+                        img = upright(img)   # orientamento EXIF
                         # Controlla SEMPRE se l'estensione è sbagliata,
                         # anche se Pillow è riuscito ad aprire il file
                         correct_ext = _guess_ext_from_image(img)
@@ -25147,10 +25402,10 @@ class ImageSorter:
                             self.root.after(50, lambda fp=filepath, ex=correct_ext:
                                 self._suggest_rename_ext(fp, ex))
                     except Exception:
-                        self.root.after(0, self._advance)
+                        self.root.after(0, lambda: self._advance(filepath))
                         return
             except Exception:
-                self.root.after(0, self._advance)
+                self.root.after(0, lambda: self._advance(filepath))
                 return
             # Il risultato viene consegnato al main thread ma NON disegnato
             # subito: il primo disegno viene differito, così i <Configure>
@@ -25870,11 +26125,18 @@ class ImageSorter:
                 self.folder_browser._move_folder_to(sel_folder, dest_dir,
                     self.labels.get(key, {}).get("label", key))
             else:
-                dest = os.path.join(dest_dir, os.path.basename(sel_folder))
+                _src = os.path.realpath(sel_folder)
+                _dst = os.path.realpath(dest_dir)
+                if (_dst + os.sep).startswith(_src + os.sep) \
+                        or _dst == os.path.dirname(_src):
+                    return
                 os.makedirs(dest_dir, exist_ok=True)
+                dest = unique_path(os.path.join(
+                    dest_dir, os.path.basename(sel_folder)))
                 shutil.move(sel_folder, dest)
                 if _METADATA_STORE_AVAILABLE:
                     metadata_store.rename_path_prefix(sel_folder, dest)
+                self.history.append(("moved_folder", sel_folder, dest))
                 self._show_toast(
                     os.path.basename(sel_folder) + "  ->  " + dest_dir,
                     color=SUCCESS, duration=1500)
@@ -25918,7 +26180,9 @@ class ImageSorter:
             self._prompt_empty_preset(key)
             return
         # Verifica che la destinazione non sia la stessa cartella sorgente
-        if os.path.normpath(dest_dir) == os.path.normpath(self.source_folder or ""):
+        if (os.path.normpath(dest_dir) == os.path.normpath(self.source_folder or "")
+                or os.path.realpath(dest_dir)
+                == os.path.realpath(os.path.dirname(filepath))):
             self._show_toast("Destinazione uguale alla cartella corrente!", color="#e74c3c", duration=1800)
             return
         try:
@@ -26068,7 +26332,16 @@ class ImageSorter:
         reopen = bool(crop and getattr(crop, "_active", False))
         if reopen:
             crop._cleanup()
-        self._undo_last_action()
+        prima = list(self.history)
+        try:
+            self._undo_last_action()
+        except Exception as ex:
+            # Non riuscito (disco scollegato, permessi...): l'azione resta
+            # annullabile, invece di sparire dalla storia in silenzio.
+            self.history[:] = prima
+            log_error(traceback.format_exc(), tag="annulla")
+            self._show_toast(f"Annullamento non riuscito: {ex}",
+                             color=HIGHLIGHT, duration=3000)
         if reopen:
             self._reopen_crop_when_loaded(time.time() + 3)
 
@@ -26110,9 +26383,9 @@ class ImageSorter:
                     try:
                         shutil.copy2(backup, filepath)
                         os.remove(backup)
-                        keys_to_del = [k for k in _thumb_cache if k[0] == filepath]
+                        keys_to_del = [k for k in list(_thumb_cache) if k[0] == filepath]
                         for k in keys_to_del:
-                            del _thumb_cache[k]
+                            _thumb_cache.pop(k, None)
                         self._loading_filepath = None
                         self._show_toast(
                             "Crop annullato" if _was_crop else "Ridimensionamento annullato",
@@ -26124,12 +26397,37 @@ class ImageSorter:
                 return
 
         action = self.history.pop()
+        # Il file da riportare indietro non c'e' piu' (spostato o
+        # rinominato altrove): dirlo, invece di non fare nulla.
+        if (action[0] in ("trashed_transit", "moved", "crop_moved",
+                          "moved_browser", "moved_timeline", "moved_folder")
+                and not os.path.exists(action[2])):
+            self._show_toast(tk_safe("Non annullabile, non trovo piu': "
+                                     + os.path.basename(action[2])),
+                             color=HIGHLIGHT, duration=2500)
+            return
+        if action[0] == "moved_folder":
+            _, orig, dest = action
+            if os.path.exists(orig):
+                self._show_toast("Non annullabile: la cartella esiste gia'",
+                                 color=HIGHLIGHT, duration=2500)
+                return
+            os.makedirs(os.path.dirname(orig), exist_ok=True)
+            shutil.move(dest, orig)
+            if _METADATA_STORE_AVAILABLE:
+                metadata_store.rename_path_prefix(dest, orig)
+            play_sound("undo")
+            self._show_toast(tk_safe(f"Annullato: {os.path.basename(orig)}"),
+                             color=WARNING, duration=1500)
+            fb = getattr(self, "folder_browser", None)
+            if fb and fb.win.winfo_exists():
+                fb._populate_root()
+                fb._expand_to(os.path.dirname(orig))
+            return
         if action[0] == "trashed_transit":
             _, orig, dest = action
             if os.path.isfile(dest):
-                shutil.move(dest, orig)
-                if _METADATA_STORE_AVAILABLE:
-                    metadata_store.rename_path(dest, orig)
+                orig = restore_file(dest, orig)
                 play_sound("undo")
                 idx = self._find_insert_index(orig)
                 self.images.insert(idx, orig)
@@ -26137,13 +26435,13 @@ class ImageSorter:
                 self._show_toast(
                     tk_safe(f"Recuperato dalla cartella di transito: {os.path.basename(orig)}"),
                     color=WARNING, duration=1800)
-            return
+            # Fino in fondo, a _show_image(): qui c'era un return, a
+            # schermo restava un'altra foto e il tasto preset dopo
+            # spostava questa.
         elif action[0] == "moved":
             _, orig, dest, key = action
             if os.path.isfile(dest):
-                shutil.move(dest, orig)
-                if _METADATA_STORE_AVAILABLE:
-                    metadata_store.rename_path(dest, orig)
+                orig = restore_file(dest, orig)
                 play_sound("undo")
                 self.moved_count -= 1
                 idx = self._find_insert_index(orig)
@@ -26154,17 +26452,15 @@ class ImageSorter:
             # l'originale non ritagliato, in un solo passo.
             _, orig, dest, key, backup = action
             if os.path.isfile(dest):
-                shutil.move(dest, orig)
-                if _METADATA_STORE_AVAILABLE:
-                    metadata_store.rename_path(dest, orig)
+                orig = restore_file(dest, orig)
                 if os.path.isfile(backup):
                     try:
                         shutil.copy2(backup, orig)
                         os.remove(backup)
                     except Exception:
                         pass
-                for k in [k for k in _thumb_cache if k[0] == orig]:
-                    del _thumb_cache[k]
+                for k in [k for k in list(_thumb_cache) if k[0] == orig]:
+                    _thumb_cache.pop(k, None)
                 self._notify_browser_file_changed(orig)
                 self._loading_filepath = None
                 play_sound("undo")
@@ -26239,9 +26535,7 @@ class ImageSorter:
             _, orig, dest = action
             if os.path.isfile(dest):
                 try:
-                    shutil.move(dest, orig)
-                    if _METADATA_STORE_AVAILABLE:
-                        metadata_store.rename_path(dest, orig)
+                    orig = restore_file(dest, orig)
                     play_sound("undo")
                     self._show_toast(
                         f"Annullato: {os.path.basename(orig)}",
@@ -26268,9 +26562,7 @@ class ImageSorter:
             _, orig, dest = action
             if os.path.isfile(dest):
                 try:
-                    shutil.move(dest, orig)
-                    if _METADATA_STORE_AVAILABLE:
-                        metadata_store.rename_path(dest, orig)
+                    orig = restore_file(dest, orig)
                     play_sound("undo")
                     self._show_toast(
                         f"Annullato: {os.path.basename(orig)}",
@@ -26286,13 +26578,12 @@ class ImageSorter:
         elif action[0] == "moved_timeline_batch":
             _, batch = action
             db = getattr(self, "_deep_browser_instance", None)
-            restored = 0
+            restored, tornati = 0, []
             for orig, dest in batch:
                 if os.path.isfile(dest):
                     try:
-                        shutil.move(dest, orig)
-                        if _METADATA_STORE_AVAILABLE:
-                            metadata_store.rename_path(dest, orig)
+                        orig = restore_file(dest, orig)
+                        tornati.append(orig)
                         restored += 1
                         if db and hasattr(db, "win") and db.win.winfo_exists():
                             item = next((i for i in db.items
@@ -26306,7 +26597,7 @@ class ImageSorter:
                 self._show_toast(
                     f"Annullati: {restored} file",
                     color=WARNING, duration=1500)
-                self._files_came_back([o for o, d in batch], count=True)
+                self._files_came_back(tornati, count=True)
             return
         elif action[0] == "skipped":
             _, orig = action
@@ -26320,10 +26611,7 @@ class ImageSorter:
             _, filepath, degrees = action
             if os.path.isfile(filepath):
                 try:
-                    img = Image.open(filepath)
-                    fmt = img.format or "JPEG"
-                    kw = {"quality": 95, "subsampling": 0} if fmt in ("JPEG","JPG") else {}
-                    img.rotate(degrees, expand=True).save(filepath, format=fmt, **kw)
+                    rotate_image_file(filepath, -degrees)
                     self._notify_browser_file_changed(filepath)
                     play_sound("undo")
                 except Exception:
@@ -26348,9 +26636,9 @@ class ImageSorter:
                 try:
                     shutil.copy2(backup, filepath)
                     os.remove(backup)
-                    keys_to_del = [k for k in _thumb_cache if k[0] == filepath]
+                    keys_to_del = [k for k in list(_thumb_cache) if k[0] == filepath]
                     for k in keys_to_del:
-                        del _thumb_cache[k]
+                        _thumb_cache.pop(k, None)
                     self._notify_browser_file_changed(filepath)
                     self._loading_filepath = None
                     self._show_toast(
@@ -26434,7 +26722,17 @@ class ImageSorter:
                 return i
         return len(self.images)
 
-    def _advance(self):
+    def _advance(self, filepath=None):
+        """Toglie dall'elenco il file corrente, o filepath: il file
+        illeggibile si scopre in un thread, e intanto l'utente puo' essere
+        passato a un altro, che non c'entra nulla."""
+        if filepath is not None and filepath != self._current_file():
+            if filepath in self.images:
+                i = self.images.index(filepath)
+                self.images.pop(i)
+                if i < self.current_index:
+                    self.current_index -= 1
+            return
         if self.current_index < len(self.images):
             self.images.pop(self.current_index)
         elif self.skipped:
@@ -26731,8 +27029,8 @@ class ImageSorter:
             orig = files[0] if files else ""
             if orig and os.path.isfile(dest):
                 try:
-                    os.makedirs(os.path.dirname(orig), exist_ok=True)
-                    _sh.move(dest, orig)
+                    orig = restore_file(dest, orig)
+                    files = [orig]
                     done += 1
                     # Aggiorna liste interne
                     if orig not in self.images:
@@ -26754,8 +27052,7 @@ class ImageSorter:
                     d = os.path.join(dest, os.path.basename(orig))
                 if os.path.isfile(d):
                     try:
-                        os.makedirs(os.path.dirname(orig), exist_ok=True)
-                        _sh.move(d, orig)
+                        restore_file(d, orig)
                         done += 1
                     except Exception as ex:
                         errors.append(str(ex))
@@ -26770,8 +27067,7 @@ class ImageSorter:
                 if not cur or not os.path.isfile(cur) or os.path.exists(orig):
                     continue
                 try:
-                    os.makedirs(os.path.dirname(orig), exist_ok=True)
-                    _sh.move(cur, orig)
+                    restore_file(cur, orig)
                     done += 1
                 except Exception as ex:
                     errors.append(str(ex))
@@ -26785,8 +27081,8 @@ class ImageSorter:
             orig = files[0] if files else ""
             if orig and dest and os.path.isfile(dest):
                 try:
-                    os.makedirs(os.path.dirname(orig), exist_ok=True)
-                    _sh.move(dest, orig)
+                    orig = restore_file(dest, orig)
+                    files = [orig]
                     done += 1
                 except Exception as ex:
                     errors.append(str(ex))
@@ -26846,9 +27142,9 @@ class ImageSorter:
                 try:
                     _sh.copy2(backup, orig)
                     os.remove(backup)
-                    keys_del = [k for k in _thumb_cache if k[0] == orig]
+                    keys_del = [k for k in list(_thumb_cache) if k[0] == orig]
                     for k in keys_del:
-                        del _thumb_cache[k]
+                        _thumb_cache.pop(k, None)
                     self._loading_filepath = None
                     self._show_image()
                     done += 1
@@ -26869,13 +27165,14 @@ class ImageSorter:
             # orfana in history_thumbs/ per sempre (mai ripulita, perché
             # save_history() elimina le miniature solo delle entry perse
             # per il limite HISTORY_MAX, non di quelle rimosse così).
-            entries = load_history()
-            try:
-                entries.remove(entry)
-                _delete_history_thumb(entry)
-            except ValueError:
-                pass
-            save_history(entries)
+            with _history_lock:
+                entries = load_history()
+                try:
+                    entries.remove(entry)
+                    _delete_history_thumb(entry)
+                except ValueError:
+                    pass
+                save_history(entries)
             self._show_toast(f"Ripristinato: {done} file",
                              color=SUCCESS, duration=1500)
             # Aggiorna FolderBrowser se aperto
@@ -27342,9 +27639,7 @@ class ImageSorter:
                 parent=self.root)
             return
         try:
-            _probe = Image.open(filepath)
-            orig_w, orig_h = _probe.size
-            _probe.close()
+            orig_w, orig_h = image_size_upright(filepath)
         except Exception as ex:
             self._show_toast(f"Impossibile aprire l'immagine: {ex}",
                              color=HIGHLIGHT, duration=2500)
@@ -27570,9 +27865,7 @@ class ImageSorter:
                 win.destroy()
                 return
             try:
-                _p = Image.open(new_path)
-                nw, nh = _p.size
-                _p.close()
+                nw, nh = image_size_upright(new_path)
             except Exception:
                 win.destroy()
                 return
@@ -27614,11 +27907,10 @@ class ImageSorter:
                 return
             backup = make_crop_backup(fp, self.config)
             try:
-                im = Image.open(fp)
-                fmt = im.format or "JPEG"
-                resized = im.resize((new_w, new_h), Image.Resampling.LANCZOS)
-                kw = {"quality": 95, "subsampling": 0} if fmt in ("JPEG", "JPG") else {}
-                resized.save(fp, format=fmt, **kw)
+                with image_write_lock:
+                    im = open_upright(fp)
+                    save_image(im.resize((new_w, new_h),
+                                         Image.Resampling.LANCZOS), im, fp)
             except Exception as ex:
                 msg.config(text="Errore")
                 self._show_toast(tk_safe(f"Errore: {ex}"),
@@ -27629,9 +27921,9 @@ class ImageSorter:
                     except Exception:
                         pass
                 return
-            keys_to_del = [k for k in _thumb_cache if k[0] == fp]
+            keys_to_del = [k for k in list(_thumb_cache) if k[0] == fp]
             for k in keys_to_del:
-                del _thumb_cache[k]
+                _thumb_cache.pop(k, None)
             self._notify_browser_file_changed(fp)
             if backup:
                 self.history.append(("resized", fp, backup))
@@ -28028,19 +28320,7 @@ class ImageSorter:
                 return
         def _do_convert():
             try:
-                img = Image.open(filepath)
-                # Gestisci trasparenza (RGBA/P → RGB)
-                if img.mode in ("RGBA", "P", "LA"):
-                    bg = Image.new("RGB", img.size, (255, 255, 255))
-                    if img.mode == "P":
-                        img = img.convert("RGBA")
-                    bg.paste(img, mask=img.split()[-1] if img.mode in ("RGBA","LA") else None)
-                    img = bg
-                elif img.mode != "RGB":
-                    img = img.convert("RGB")
-                convert_keep_existing(new_path, self.config)
-                img.save(new_path, "JPEG", quality=95, subsampling=0)
-                convert_discard_original(filepath, new_path, self.config)
+                convert_image_file(filepath, new_path, "jpg", self.config)
                 self.root.after(0, lambda: self._refresh_after_rename(filepath, new_path))
             except Exception as ex:
                 self.root.after(0, lambda e=ex: self._hud_alert(
@@ -28102,13 +28382,7 @@ class ImageSorter:
                 return
         def _do():
             try:
-                img = Image.open(filepath)
-                if img.mode not in ("RGB","RGBA","P"):
-                    img = img.convert("RGB")
-                if new_path != filepath:
-                    convert_keep_existing(new_path, self.config)
-                img.save(new_path, "GIF")
-                convert_discard_original(filepath, new_path, self.config)
+                convert_image_file(filepath, new_path, "gif", self.config)
                 self.root.after(0, lambda: self._refresh_after_rename(filepath, new_path))
             except Exception as ex:
                 self.root.after(0, lambda e=ex: self._hud_alert(
@@ -28151,24 +28425,7 @@ class ImageSorter:
                 fname = os.path.basename(fp)
                 new_path = os.path.splitext(fp)[0] + f".{fmt}"
                 try:
-                    img = Image.open(fp)
-                    img.load()
-                    convert_keep_existing(new_path, self.config)
-                    if fmt == "jpg":
-                        if img.mode in ("RGBA","P","LA"):
-                            bg = Image.new("RGB", img.size, (255,255,255))
-                            if img.mode == "P": img = img.convert("RGBA")
-                            bg.paste(img, mask=img.split()[-1]
-                                     if img.mode in ("RGBA","LA") else None)
-                            img = bg
-                        elif img.mode != "RGB":
-                            img = img.convert("RGB")
-                        img.save(new_path, "JPEG", quality=95, subsampling=0)
-                    else:
-                        if img.mode not in ("RGB","RGBA","P"):
-                            img = img.convert("RGB")
-                        img.save(new_path, "GIF")
-                    convert_discard_original(fp, new_path, self.config)
+                    convert_image_file(fp, new_path, fmt, self.config)
                     converted_map[fp] = new_path
                 except Exception as ex:
                     errors.append(f"{fname}: {ex}")
@@ -28244,14 +28501,7 @@ class ImageSorter:
                 self._reopen_crop_when_loaded(time.time() + 3)
         def _do_rotate():
             try:
-                img = Image.open(filepath)
-                rotated = img.rotate(-degrees, expand=True)
-                fmt = img.format or "JPEG"
-                kwargs = {}
-                if fmt in ("JPEG", "JPG"):
-                    kwargs["quality"] = 95
-                    kwargs["subsampling"] = 0
-                rotated.save(filepath, format=fmt, **kwargs)
+                rotate_image_file(filepath, degrees)
                 # Torna al thread principale per aggiornare UI e history
                 self.root.after(0, lambda: (self._rotate_done(filepath, degrees),
                                             on_done and on_done(filepath)))
@@ -28266,9 +28516,9 @@ class ImageSorter:
     def _rotate_done(self, filepath, degrees):
         """Chiamato dal thread dopo il salvataggio — aggiorna UI."""
         # Invalida cache thumbnail
-        keys_to_del = [k for k in _thumb_cache if k[0] == filepath]
+        keys_to_del = [k for k in list(_thumb_cache) if k[0] == filepath]
         for k in keys_to_del:
-            del _thumb_cache[k]
+            _thumb_cache.pop(k, None)
         self._loading_filepath = None
         self.history.append(("rotated", filepath, degrees))
         append_history({"action": "rotated", "files": [filepath],
@@ -28657,7 +28907,7 @@ class ImageSorter:
             self.images[idx] = new_path
             self.current_index = idx
         # Invalida cache thumbnail
-        for k in [k for k in _thumb_cache if k[0] in (old_path, new_path)]:
+        for k in [k for k in list(_thumb_cache) if k[0] in (old_path, new_path)]:
             _thumb_cache.pop(k, None)
         self.root.after(50, self._show_image)
 
@@ -30011,7 +30261,8 @@ class ImageSorter:
                         parent=self.root):
                     return
                 try:
-                    os.remove(new_path)
+                    trash_with_history(new_path, self.config,
+                                       "sovrascritto da rinomina")
                 except Exception as ex:
                     self._hud_alert("Errore rinomina", str(ex), parent=self.root)
                     return
@@ -30106,8 +30357,9 @@ class ImageSorter:
             except Exception as ex:
                 log_error(f"'Modifica con...' automatico: '{editor}' non "
                          f"avviabile su {filepath}\n{ex}", tag="edit_with")
-                self._status_set("", f"'{editor}' non trovato — "
-                                 "controlla il nome del programma", color=HIGHLIGHT)
+                self._show_toast(f"'{editor}' non trovato — "
+                                 "controlla il nome del programma",
+                                 color=HIGHLIGHT, duration=3000)
             return
 
         # Popup per cambiare programma al volo
@@ -30542,19 +30794,7 @@ class ImageSorter:
                     if hasattr(img, "draft"):
                         img.draft("RGB", (700, 700))
                     img.load()
-                    try:
-                        from PIL.ExifTags import TAGS
-                        exif_raw = img._getexif()
-                        if exif_raw:
-                            orient_tag = next(
-                                (k for k, v in TAGS.items() if v == "Orientation"),
-                                None)
-                            orient = exif_raw.get(orient_tag) if orient_tag else None
-                            rot = {3: 180, 6: 270, 8: 90}.get(orient)
-                            if rot:
-                                img = img.rotate(rot, expand=True)
-                    except Exception:
-                        pass
+                    img = upright(img)
                 if img.mode not in ("RGB", "RGBA"):
                     img = img.convert("RGB")
             except Exception:
@@ -31073,6 +31313,10 @@ class ImageSorter:
             if dest_dir and os.path.isdir(dest_dir):
                 fname     = os.path.basename(dropped_path)
                 dest_path = os.path.join(dest_dir, fname)
+                if os.path.realpath(dest_path) == os.path.realpath(dropped_path):
+                    self._show_toast("Il file e' gia' in questa cartella",
+                                     color=WARNING, duration=1800)
+                    return
                 if os.path.exists(dest_path):
                     base,ext = os.path.splitext(fname)
                     i = 1
@@ -31085,6 +31329,10 @@ class ImageSorter:
                         metadata_store.rename_path(dropped_path, dest_path)
                     self.history.append(
                         ("moved_browser", dropped_path, dest_path))
+                    append_history({"action": "moved_browser",
+                                    "files": [dropped_path],
+                                    "dest": dest_path,
+                                    "note": f"preset {key}"})
                     dest_name = (existing.get("label","") or
                                  os.path.basename(dest_dir))
                     self._show_toast(
@@ -31161,6 +31409,8 @@ class ImageSorter:
         for fpath in files:
             fname     = os.path.basename(fpath)
             dest_path = os.path.join(dest_dir, fname)
+            if os.path.realpath(dest_path) == os.path.realpath(fpath):
+                continue        # gia' li'
             if os.path.exists(dest_path):
                 base, ext = os.path.splitext(fname)
                 i = 1
@@ -31172,6 +31422,9 @@ class ImageSorter:
                 if _METADATA_STORE_AVAILABLE:
                     metadata_store.rename_path(fpath, dest_path)
                 self.history.append(("moved_browser", fpath, dest_path))
+                append_history({"action": "moved_browser",
+                                "files": [fpath], "dest": dest_path,
+                                "note": f"preset {key}"})
                 if fpath in self.images:
                     self.images.remove(fpath)
                     self.moved_count += 1
