@@ -29,9 +29,10 @@
 # VERSION = "1.36.9" — allineata a image_sorter.py al momento
 # dell'estrazione; da qui in poi le due versioni possono divergere sul
 # terzo numero se si corregge solo uno dei due file.
-VERSION = "1.1.2"
+VERSION = "1.1.3"
 
 import os
+import glob
 import sys
 import io
 import json
@@ -300,6 +301,16 @@ DECK_COMMAND_LABELS = {cid: lbl for cid, lbl in DECK_COMMAND_IDS}
 LOCK_FILE = os.path.join(SCRIPT_DIR, ".deck_owner.lock")
 
 
+def _boot_id():
+    """Identificativo di QUESTO avvio del PC (cambia ad ogni riavvio),
+    o None se non disponibile."""
+    try:
+        with open("/proc/sys/kernel/random/boot_id") as f:
+            return f.read().strip() or None
+    except Exception:
+        return None
+
+
 def read_lock():
     """Legge il file di lock, ritorna {"pid":.., "kind":.., "ts":..} o
     None se manca, e' illeggibile, o il processo che lo ha scritto non
@@ -325,6 +336,13 @@ def read_lock():
         pid = data.get("pid")
     except Exception:
         return None
+    # Lock rimasto da prima di un riavvio: il suo PID puo' essere stato
+    # riassegnato a un programma qualsiasi (visto con kdeconnectd), e
+    # _pid_alive() da solo lo scambierebbe per un demone ancora vivo.
+    # Un lock senza "boot" (versioni precedenti) passa come prima.
+    boot = data.get("boot")
+    if boot and boot != _boot_id():
+        return None
     if not _pid_alive(pid):
         return None
     return data
@@ -335,7 +353,8 @@ def write_lock(kind):
     finestra di Image Sorter) o "daemon" (il processo in background)."""
     try:
         with open(LOCK_FILE, "w") as f:
-            json.dump({"pid": os.getpid(), "kind": kind, "ts": time.time()}, f)
+            json.dump({"pid": os.getpid(), "kind": kind,
+                       "ts": time.time(), "boot": _boot_id()}, f)
         return True
     except Exception:
         return False
@@ -439,6 +458,19 @@ def send_to_inbox(pid, action_dict):
             json.dump({"action": action_dict, "ts": time.time()}, f)
     except Exception:
         pass
+
+
+def clean_old_inboxes():
+    """Cancella le caselle rimaste da processi ormai chiusi. Da chiamare
+    una volta all'avvio. Si guarda l'eta' del file e non il PID, che puo'
+    essere stato riassegnato: oltre INBOX_MAX_AGE_S il comando verrebbe
+    scartato comunque, il minuto e' solo margine."""
+    for path in glob.glob(_INBOX_FILE_PATTERN.format(pid="*")):
+        try:
+            if time.time() - os.path.getmtime(path) > 60:
+                os.unlink(path)
+        except Exception:
+            pass
 
 
 def poll_inbox():

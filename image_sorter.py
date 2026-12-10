@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Image Sorter
 # Python 3.8+ / tkinter / Linux
-VERSION = "1.47.21"
+VERSION = "1.47.22"
 #
 # Struttura classi:
 #   DuplicateFinder     — ricerca doppioni (3 tab: SHA256, rapida, A vs B)
@@ -29169,6 +29169,9 @@ class ImageSorter:
         invece di aspettare passivamente: una finestra aperta viene
         sempre prima di un processo silenzioso."""
         self._owns_deck = False
+
+        if _DECK_CORE_AVAILABLE:
+            deck_core.clean_old_inboxes()
 
         if not self.config.get("deck_enabled", True):
             # Disattivato dall'utente (Impostazioni > Deck): zero

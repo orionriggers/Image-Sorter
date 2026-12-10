@@ -2651,6 +2651,15 @@ Per provare Timeline il programma va avviato come __main__
 (runpy.run_path) agganciando il test a tk.Misc.mainloop; l'istanza si
 trova con gc, i globali con type(app).__init__.__globals__. La
 scansione di Timeline non parte da sola: serve _start_scan().
+v1.47.22 (image_sorter; deck_core 1.1.3):
+- Il deck restava "posseduto" da un demone inesistente dopo un riavvio:
+  .deck_owner.lock sopravviveva allo spegnimento e il suo PID veniva
+  riassegnato (caso reale: un thread di kdeconnectd). Ora il lock
+  contiene il boot_id del kernel: se e' di un altro avvio, si ignora.
+- clean_old_inboxes() all'avvio di image_sorter e del demone.
+INSEGNAMENTO: "il PID esiste" non prova che sia lo stesso processo.
+os.kill(pid, 0) risponde anche per gli ID dei THREAD di altri programmi.
+Un PID salvato su disco vale solo entro lo stesso avvio del PC.
 
 ===========================================================================
 COME RIPARTIRE IN UNA NUOVA SESSIONE

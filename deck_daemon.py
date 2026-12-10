@@ -164,6 +164,8 @@ def main():
     # che entrambi arrivino al controllo del lock nello stesso istante.
     time.sleep(random.uniform(0, 0.4))
 
+    deck_core.clean_old_inboxes()
+
     _log("avviato, in attesa del deck fisico")
 
     while True:
