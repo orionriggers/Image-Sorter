@@ -2670,6 +2670,20 @@ v1.47.23 (image_sorter; timeline 1.47.5):
   in un passo solo); DeepBrowser._untrash rimette le miniature.
 - Storico: il ripristino porta con se' rating/tag (mancava rename_path)
   e non sovrascrive un file omonimo.
+v1.47.24 (image_sorter; timeline 1.47.6):
+- Deck a schermo: CANC passa da ImageSorter._delete_current (doppio CANC
+  o CANC+Invio) invece del popup. Se fra i due CANC l'immagine cambia,
+  il secondo vale come primo (_delete_pending_path).
+- Naviga: in vista elenco UN solo CANC cestinava (binding sia sulla
+  Treeview sia sulla finestra: l'evento arriva a entrambi). CANC in un
+  campo di testo cestinava i file selezionati.
+- Conversioni JPG/GIF (principale, Naviga, Timeline): l'originale, e un
+  eventuale file sovrascritto, vanno nel cestino di transito con voce
+  nello Storico (convert_keep_existing/convert_discard_original); prima
+  os.remove. Rating/tag passano al file convertito. Timeline: GIF->GIF
+  eliminava il file appena salvato.
+INSEGNAMENTO: un tasto legato sia a un widget sia alla sua finestra
+scatta due volte; con un gesto a "doppio tocco" annulla la conferma.
 
 ===========================================================================
 COME RIPARTIRE IN UNA NUOVA SESSIONE

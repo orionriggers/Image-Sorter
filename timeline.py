@@ -1,5 +1,5 @@
 # timeline.py — Timeline, mappa GPS, scansione ricorsiva
-VERSION = "1.47.5"
+VERSION = "1.47.6"
 # Visualizzazione profonda: scansione ricorsiva, timeline per data/luogo, mappa GPS
 # Dipendenze: reverse_geocode, folium (pip install reverse-geocode folium)
 
@@ -3590,6 +3590,8 @@ class DeepBrowser:
         """Converte immagine in JPG o GIF."""
         old_path = item["path"]
         new_path = os.path.splitext(old_path)[0] + f".{fmt}"
+        if new_path == old_path:
+            return   # gia' in quel formato: prima il file andava perso
         if os.path.exists(new_path):
             if not (self.sorter._hud_yesno("File esistente",
                     f"Sovrascrivere {os.path.basename(new_path)}?",
@@ -3598,6 +3600,11 @@ class DeepBrowser:
         def _do():
             try:
                 img = Image.open(old_path)
+                img.load()
+                if self.sorter:
+                    from image_sorter import (convert_keep_existing,
+                                              convert_discard_original)
+                    convert_keep_existing(new_path, self.sorter.config)
                 if fmt == "jpg":
                     if img.mode in ("RGBA","P","LA"):
                         bg = Image.new("RGB", img.size, (255,255,255))
@@ -3609,7 +3616,11 @@ class DeepBrowser:
                     img.save(new_path, "JPEG", quality=95, subsampling=0)
                 else:
                     img.convert("RGB").save(new_path, "GIF")
-                os.remove(old_path)
+                if self.sorter:
+                    convert_discard_original(old_path, new_path,
+                                             self.sorter.config)
+                else:
+                    send_to_trash(old_path)
                 item["path"] = new_path
                 _thumb_cache.pop((old_path, self._tw(), self._th()), None)
                 cell = item.get("_cell")

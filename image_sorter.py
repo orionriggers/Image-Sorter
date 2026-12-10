@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Image Sorter
 # Python 3.8+ / tkinter / Linux
-VERSION = "1.47.23"
+VERSION = "1.47.24"
 #
 # Struttura classi:
 #   DuplicateFinder     — ricerca doppioni (3 tab: SHA256, rapida, A vs B)
@@ -393,6 +393,40 @@ def move_to_transit(filepath, config):
         metadata_store.rename_path(filepath, dest)
     _transit_enforce_limit(config)
     return dest
+
+
+def trash_with_history(filepath, config, note):
+    """Manda un file nel cestino di transito e lo segna nello Storico.
+    Solleva OSError se non riesce: il chiamante non deve proseguire come
+    se il file fosse al sicuro. Usabile anche da un thread."""
+    dest = move_to_transit(filepath, config)
+    if not dest:
+        raise OSError("spostamento nel cestino di transito fallito")
+    append_history({"action": "trashed_transit", "files": [filepath],
+                    "dest": dest, "note": note})
+    return dest
+
+
+def convert_keep_existing(new_path, config):
+    """Prima di scrivere il risultato di una conversione: se new_path
+    esiste gia' finisce nel cestino di transito invece di essere
+    sovrascritto senza ritorno."""
+    if os.path.exists(new_path):
+        trash_with_history(new_path, config, "sovrascritto da conversione")
+
+
+def convert_discard_original(old_path, new_path, config):
+    """Dopo una conversione riuscita: l'originale va nel cestino di
+    transito (prima veniva eliminato per sempre). Rating e tag passano
+    PRIMA al file nuovo, altrimenti move_to_transit se li porterebbe
+    dietro nel cestino."""
+    if old_path == new_path:
+        return
+    if not os.path.isfile(new_path) or os.path.getsize(new_path) == 0:
+        raise OSError("file convertito mancante o vuoto")
+    if _METADATA_STORE_AVAILABLE:
+        metadata_store.rename_path(old_path, new_path)
+    trash_with_history(old_path, config, "originale convertito")
 
 
 # Cartella DEDICATA per "Taglia" verso un programma esterno — SEPARATA
@@ -8665,7 +8699,7 @@ class FolderBrowser:
         self.win.bind("<Control-v>", lambda e:
             self._clipboard_paste(self._current_folder)
             if self._current_folder else None)
-        self.win.bind("<Delete>", lambda e: self._delete_selected_keyboard())
+        self.win.bind("<Delete>", self._delete_selected_keyboard)
         # Aggiunto al paned solo se il check "Albero" era attivo nella
         # sessione precedente (default: attivo, comportamento di sempre)
         # — vedi _show_tree_var qui sotto e _toggle_tree_panel, che
@@ -10431,7 +10465,8 @@ class FolderBrowser:
         tv.bind("<Control-a>",       lambda e: (
             tv.selection_set(tv.get_children()),
             _on_tv_select(e)))
-        tv.bind("<Delete>", lambda e: self._delete_selected_keyboard())
+        # Niente tv.bind("<Delete>"): l'evento arriva gia' al binding della
+        # finestra, e con due binding un solo CANC valeva come doppio.
 
         self._tv_widget = tv   # riferimento per operazioni esterne
 
@@ -13019,13 +13054,17 @@ class FolderBrowser:
         if errors: msg += f" — {len(errors)} errori"
         self._status_msg(msg, SUCCESS if not errors else HIGHLIGHT)
 
-    def _delete_selected_keyboard(self):
+    def _delete_selected_keyboard(self, event=None):
         """CANC sulla selezione: doppio tocco (o CANC+Invio), stesso
         schema del visualizzatore principale (ImageSorter._delete_current)
         — segnalato da Carlo, qui c'era invece un popup di conferma,
         incoerente con la finestra principale. Primo tocco mostra
         l'avviso nella barra di stato (auto-annullato dopo 3 secondi);
         il secondo tocco, o Invio nel frattempo, cestina davvero."""
+        # Dentro un campo di testo CANC cancella un carattere, non i file
+        if event is not None and isinstance(
+                event.widget, (tk.Entry, tk.Text, tk.Spinbox)):
+            return
         if not getattr(self, "_delete_pending", False):
             targets = sorted(self._selected_files)
             if not targets:
@@ -16402,18 +16441,9 @@ class KeypadPopup:
         filepath = self.sorter._current_file()
         if not filepath or not os.path.isfile(filepath):
             return
-        fname = os.path.basename(filepath)
-        if not self.sorter._hud_yesno(
-                "Sposta nel cestino?",
-                f"{fname}",
-                yes_label="Cestina", no_label="Annulla",
-                parent=self.win):
-            return
-        # Stessa cestinazione del tasto CANC: prima qui ce n'era una copia
-        # che non sapeva del ritaglio — col ritaglio aperto il file veniva
-        # cestinato ma a schermo restava l'immagine vecchia (segnalato da
-        # Carlo). _do_trash passa il ritaglio al file seguente.
-        self.sorter._do_trash(filepath)
+        # Stesso doppio CANC (o CANC+Invio) della principale, con lo stesso
+        # avviso sull'immagine: prima qui c'era un popup di conferma.
+        self.sorter._delete_current()
 
     def _check_dest_availability(self):
         """Chiede la verifica dei percorsi e ridipinge quando torna.
@@ -26482,9 +26512,16 @@ class ImageSorter:
             self._do_trash(filepath)
             return
 
+        # Se dopo il primo CANC l'immagine e' cambiata (es. spostata con un
+        # tasto preset), questo vale come primo tocco sulla nuova.
+        if (getattr(self, '_delete_pending', False)
+                and getattr(self, '_delete_pending_path', None) != filepath):
+            self._cancel_delete_pending()
+
         if not getattr(self, '_delete_pending', False):
             # Primo tap: mostra avviso sul canvas
             self._delete_pending = True
+            self._delete_pending_path = filepath
             fname = os.path.basename(filepath)
             tag = "delete_warn"
             self.canvas.delete(tag)
@@ -26506,7 +26543,10 @@ class ImageSorter:
             # Bind Return per conferma
             def _confirm_delete(e=None):
                 if getattr(self, '_delete_pending', False):
-                    self._do_trash(filepath)
+                    if self._current_file() == filepath:
+                        self._do_trash(filepath)
+                    else:
+                        self._cancel_delete_pending()
                 return "break"
             self.root.bind_all("<Return>", _confirm_delete)
             self._delete_return_bind = True
@@ -27750,8 +27790,9 @@ class ImageSorter:
                     img = bg
                 elif img.mode != "RGB":
                     img = img.convert("RGB")
+                convert_keep_existing(new_path, self.config)
                 img.save(new_path, "JPEG", quality=95, subsampling=0)
-                os.remove(filepath)
+                convert_discard_original(filepath, new_path, self.config)
                 self.root.after(0, lambda: self._refresh_after_rename(filepath, new_path))
             except Exception as ex:
                 self.root.after(0, lambda e=ex: self._hud_alert(
@@ -27816,9 +27857,10 @@ class ImageSorter:
                 img = Image.open(filepath)
                 if img.mode not in ("RGB","RGBA","P"):
                     img = img.convert("RGB")
+                if new_path != filepath:
+                    convert_keep_existing(new_path, self.config)
                 img.save(new_path, "GIF")
-                if os.path.splitext(filepath)[1].lower() != ".gif":
-                    os.remove(filepath)
+                convert_discard_original(filepath, new_path, self.config)
                 self.root.after(0, lambda: self._refresh_after_rename(filepath, new_path))
             except Exception as ex:
                 self.root.after(0, lambda e=ex: self._hud_alert(
@@ -27862,6 +27904,8 @@ class ImageSorter:
                 new_path = os.path.splitext(fp)[0] + f".{fmt}"
                 try:
                     img = Image.open(fp)
+                    img.load()
+                    convert_keep_existing(new_path, self.config)
                     if fmt == "jpg":
                         if img.mode in ("RGBA","P","LA"):
                             bg = Image.new("RGB", img.size, (255,255,255))
@@ -27876,8 +27920,7 @@ class ImageSorter:
                         if img.mode not in ("RGB","RGBA","P"):
                             img = img.convert("RGB")
                         img.save(new_path, "GIF")
-                    if fp != new_path and os.path.exists(new_path):
-                        os.remove(fp)
+                    convert_discard_original(fp, new_path, self.config)
                     converted_map[fp] = new_path
                 except Exception as ex:
                     errors.append(f"{fname}: {ex}")
