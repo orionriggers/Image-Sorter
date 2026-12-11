@@ -1,5 +1,5 @@
 # timeline.py — Timeline, mappa GPS, scansione ricorsiva
-VERSION = "1.47.9"
+VERSION = "1.48.0"
 # Visualizzazione profonda: scansione ricorsiva, timeline per data/luogo, mappa GPS
 # Dipendenze: reverse_geocode, folium (pip install reverse-geocode folium)
 
@@ -1452,7 +1452,8 @@ class DeepBrowser:
         self._prog_bar.place(relwidth=1)
         n_gps = sum(1 for i in items if i.get("gps"))
         self._status("Scansione completata.", SUCCESS)
-        self._count_lbl.config(text=f"{len(items)} file  |  {n_gps} con GPS")
+        self._count_lbl.config(text=self._ui(
+            f"{len(items)} file  |  {n_gps} con GPS"))
         self._build_nav()
         self._render()
         self.win.after(1000, lambda: self._prog_bar.place(relwidth=0))
@@ -3938,15 +3939,20 @@ class DeepBrowser:
         threading.Thread(target=_run, daemon=True).start()
 
     # ── Utility ───────────────────────────────────────────────────────────────
-    def _status(self, text, color=None):
-        # Messaggi scritti dopo la comparsa dell'etichetta: la traduzione
-        # automatica (<Map>) non li vede, si traducono qui
+    def _ui(self, text):
+        """Testo tradotto, se la lingua non e' l'italiano."""
         if self.sorter and self.sorter.config.get("language", "it") != "it":
             try:
                 from image_sorter import _tr_text
-                text = _tr_text(text)
+                return _tr_text(text)
             except Exception:
                 pass
+        return text
+
+    def _status(self, text, color=None):
+        # Messaggi scritti dopo la comparsa dell'etichetta: la traduzione
+        # automatica (<Map>) non li vede, si traducono qui
+        text = self._ui(text)
         self._status_lbl.config(text=tk_safe(text),
                                 fg=color or MUTED_COLOR)
 

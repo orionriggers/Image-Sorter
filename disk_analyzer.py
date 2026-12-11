@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """disk_analyzer.py — Analizzatore utilizzo disco"""
-VERSION = "1.47.1"
+VERSION = "1.48.0"
 
 import os, sys, threading
 import tkinter as tk
@@ -97,6 +97,15 @@ def _hud_apply(win):
     except Exception: pass
 
 # ── DirNode ───────────────────────────────────────────────────────────────────
+def _ui(text):
+    """Testo tradotto, se Image Sorter non e' in italiano."""
+    try:
+        from image_sorter import _ui as tr
+        return tr(text)
+    except Exception:
+        return text
+
+
 class DirNode:
     __slots__=("path","name","size","children","color_idx","parent")
     def __init__(self,path,name,parent=None):
@@ -491,7 +500,7 @@ class DiskAnalyzer:
         self._stop.clear(); self._root=None
         self.canvas.delete("all"); self.tv.delete(*self.tv.get_children())
         self._pvar.set(path)
-        self._stlbl.config(text=tk_safe(f"Scansione: {path} …"))
+        self._stlbl.config(text=tk_safe(_ui(f"Scansione: {path} …")))
         self._prog.pack(side="right",padx=8,pady=6); self._prog.start(10)
         self._scan_th=threading.Thread(target=self._worker,args=(path,),daemon=True)
         self._scan_th.start()
@@ -506,8 +515,8 @@ class DiskAnalyzer:
         self._prog.stop(); self._prog.pack_forget()
         self._root=node
         nd=sum(1 for _ in self._all(node))
-        self._stlbl.config(text=tk_safe(
-            f"{fmt_size(node.size)}  —  {nd} cartelle"))
+        self._stlbl.config(text=tk_safe(_ui(
+            f"{fmt_size(node.size)}  —  {nd} cartelle")))
         self._update_curlbl(node)
         self._sb.set_root(node)
         self._redraw(); self._poptv(node)
@@ -547,8 +556,8 @@ class DiskAnalyzer:
         if hasattr(self,'_nflbl'):
             nf=self._count_files(node)
             nsub=len(node.children)
-            self._nflbl.config(text=tk_safe(
-                f"  {fmt_size(node.size)}  |  {nsub} cartelle  |  {nf}"))
+            self._nflbl.config(text=tk_safe(_ui(
+                f"  {fmt_size(node.size)}  |  {nsub} cartelle  |  {nf}")))
 
     def _count_files(self,node):
         tot=img=vid=doc=0
@@ -566,7 +575,7 @@ class DiskAnalyzer:
         if doc: parts.append(f"{doc} documenti" if doc>1 else "1 documento")
         rest=tot-img-vid-doc
         if rest: parts.append(f"{rest} altri" if rest>1 else "1 altro")
-        return f"{tot} ({', '.join(parts)})" if parts else str(tot)
+        return f"{tot} ({', '.join(_ui(p) for p in parts)})" if parts else str(tot)
 
     def _poptv(self,node):
         self.tv.delete(*self.tv.get_children())

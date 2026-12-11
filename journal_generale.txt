@@ -2748,6 +2748,18 @@ e ottimizzazione generale
   del tempo di ogni tasto preset); stelle e pallini di una cella di
   Naviga sono UN Canvas, non undici widget.
 
+v1.48.0 - bump coordinato: traduzioni, manuali
+- TESTI NUOVI CON NUMERI O NOMI: in translations.py si aggiunge una coppia
+  a _IT_EN_TEMPLATES ("{n} file spostati" / "{n} files moved"), niente
+  regex a mano. Cio' che finisce in .config(text=), Listbox, Canvas o
+  combobox DOPO l'apertura non passa dalla traduzione automatica: avvolgere
+  con _ui(...). Avvisi, dialoghi _hud_* e titoli lo fanno gia' da soli.
+- COPIA DOPPIA DEL PROGRAMMA: avviato come script, image_sorter.py si
+  chiama "__main__"; un "from image_sorter import" tardivo da timeline o
+  disk_analyzer ne caricava una SECONDA copia, con voti, Storico e lingua
+  suoi. Ora sys.modules["image_sorter"] punta al programma vero: va messo
+  in fondo al file, non in cima (timeline si importa a meta' file).
+
 ===========================================================================
 COME RIPARTIRE IN UNA NUOVA SESSIONE
 ===========================================================================

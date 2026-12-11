@@ -1,4 +1,4 @@
-# Image Sorter v1.47.0
+# Image Sorter v1.48.0
 
 **Visualizzatore e smistatore di immagini, video e PDF per Linux**
 **Image, video, and PDF viewer & sorter for Linux**
@@ -24,8 +24,8 @@ Image Sorter nasce per una necessità concreta: scorrere in fretta grandi quanti
 - **Smistamento con un tasto** — tasti 1–9 e 0 per spostare, Ctrl+1–9/0 per copiare nelle destinazioni configurate (anche da tastierino numerico)
 - **Browser cartelle** con anteprima thumbnail, selezione multipla e operazioni batch; si aggiorna da solo quando i file cambiano da fuori, anche con cartelle di migliaia di file; frecce sulle anteprime o, dopo un clic, sull'albero delle cartelle
 - **Valutazione a stelle (0–5) e colorlabel multiple** per foto/video/PDF, non a vicenda esclusive — visibili e modificabili direttamente sotto ogni miniatura, nell'anteprima, nel menu tasto destro, e in un overlay dedicato sull'immagine principale; filtrabili in Naviga e nella barra laterale della Timeline
-- **Ritaglio interattivo** con 8 handle, griglia dei terzi, blocco proporzioni (inclusa l'opzione "Originale", che blocca il rapporto esatto della foto aperta), magnete sui bordi, "Trova foto" per ritagliare la foto dentro uno screenshot da cellulare, "Ritaglia prossimo" (Invio) per ritagliare in serie, e undo (Ctrl+Z)
-- **Rotazione non distruttiva** con undo
+- **Ritaglio interattivo** con 8 handle, griglia dei terzi, blocco proporzioni (inclusa l'opzione "Originale", che blocca il rapporto esatto della foto aperta), magnete sui bordi, "Trova foto" per ritagliare la foto dentro uno screenshot da cellulare, "Ritaglia prossimo" (Invio) per ritagliare in serie, un tasto preset per ritagliare e spostare in un gesto, e undo (Ctrl+Z)
+- **Rotazione e ridimensionamento** con undo; data di scatto, GPS e colori della foto restano
 - **Ricerca doppioni** — SHA256 a tre fasi, nome+dimensione, confronto A vs B tra cartelle con anteprima affiancata e selezione multipla
 - **Timeline con mappa GPS** — vista cronologica con filtri per anno/luogo/cartella/valutazione/colore, apertura diretta sulla mappa dei file georeferenziati
 - **Editor EXIF** — lettura e scrittura metadati (data/ora, GPS, autore, copyright, descrizione)
@@ -171,7 +171,8 @@ image-sorter/
 | `1`–`9`, `0` | Sposta nel preset attivo (anche da tastierino numerico) |
 | `Ctrl+1`–`9`/`0` | Copia nel preset attivo |
 | `Canc × 2` o `Canc+Invio` | Cestina con conferma (3 secondi per confermare) |
-| `Ctrl+Z`, `Ctrl+X`, `Ctrl+←` | Annulla ultimo spostamento |
+| `Ctrl+Z`, `Ctrl+X`, `Ctrl+←` | Annulla ultimo spostamento o recupera il file cestinato |
+| `1`–`9`, `0` durante il ritaglio | Ritaglia e sposta (con `Shift`: sposta senza ritagliare) |
 
 ### Visualizzazione
 | Tasto | Azione |
@@ -255,8 +256,8 @@ Image Sorter was built around a concrete need: quickly browsing large batches of
 - **One-key sorting** — keys 1–9 and 0 move files, Ctrl+1–9/0 copy them, into configured destinations (numeric keypad works too)
 - **Folder browser** with thumbnail previews, multi-select, and batch operations; updates by itself when files change from outside, even in folders with thousands of files; arrow keys on the thumbnails or, after a click, on the folder tree
 - **Star ratings (0–5) and multiple color labels** for photos/videos/PDFs, non-exclusive — visible and editable right under every thumbnail, in the preview pane, in the right-click menu, and via a dedicated overlay on the main image; filterable in the browser and in the Timeline sidebar
-- **Interactive cropping** with 8 handles, a rule-of-thirds grid, aspect-ratio locking (including an "Original" option matching the exact proportions of the photo being cropped), edge magnet, "Find photo" to crop the photo inside a phone screenshot, "Crop next" (Enter) for batch cropping, and undo (Ctrl+Z)
-- **Non-destructive rotation** with undo
+- **Interactive cropping** with 8 handles, a rule-of-thirds grid, aspect-ratio locking (including an "Original" option matching the exact proportions of the photo being cropped), edge magnet, "Find photo" to crop the photo inside a phone screenshot, "Crop next" (Enter) for batch cropping, a preset key to crop and move in one go, and undo (Ctrl+Z)
+- **Rotation and resizing** with undo; the photo's date taken, GPS and colors are kept
 - **Duplicate finder** — three-stage SHA256, name+size matching, and an A-vs-B folder comparison mode with side-by-side preview and multi-select
 - **GPS-mapped timeline** — chronological view with filters by year/location/folder/rating/color, opening geotagged files directly on a map
 - **EXIF editor** — read and write metadata (date/time, GPS, author, copyright, description)
@@ -402,7 +403,8 @@ image-sorter/
 | `1`–`9`, `0` | Move to active preset (numeric keypad works too) |
 | `Ctrl+1`–`9`/`0` | Copy to active preset |
 | `Del ×2` or `Del+Enter` | Trash with confirmation (3-second window) |
-| `Ctrl+Z`, `Ctrl+X`, `Ctrl+←` | Undo last move |
+| `Ctrl+Z`, `Ctrl+X`, `Ctrl+←` | Undo last move or recover the trashed file |
+| `1`–`9`, `0` while cropping | Crop and move (with `Shift`: move without cropping) |
 
 ### Viewing
 | Key | Action |

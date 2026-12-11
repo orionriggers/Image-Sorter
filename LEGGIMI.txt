@@ -1,8 +1,8 @@
-IMAGE SORTER v1.47
+IMAGE SORTER v1.48
 ==================
 Un programma per gestire, visualizzare e smistare immagini, video e PDF.
 
-Versione        : 1.47
+Versione        : 1.48
 Linguaggio      : Python 3.8+
 Interfaccia     : tkinter + Pillow
 Piattaforma     : Linux (testato su Linux Mint / Ubuntu)
@@ -42,11 +42,11 @@ AVVIO
 
 FILE DEL PROGRAMMA
 ------------------
-  image_sorter.py    programma principale           v1.47.0
-  disk_analyzer.py   analisi utilizzo disco         v1.47.0
-  timeline.py        timeline e mappa GPS           v1.47.0
-  exif_editor.py     editor metadati EXIF           v1.47.0
-  translations.py    stringhe IT/EN                 v1.47.0
+  image_sorter.py    programma principale           v1.48.0
+  disk_analyzer.py   analisi utilizzo disco         v1.48.0
+  timeline.py        timeline e mappa GPS           v1.48.0
+  exif_editor.py     editor metadati EXIF           v1.48.0
+  translations.py    stringhe IT/EN                 v1.48.0
   installa.sh        script di installazione        v1.36.4
 
 TASTI RAPIDI PRINCIPALI
@@ -74,7 +74,7 @@ TASTI RAPIDI PRINCIPALI
   Ctrl+T             Apre la finestra Tag sul file corrente
   Ctrl+H             Apre/chiude lo Storico operazioni
   Ctrl+D             Deck fisico: alterna modalità idle/preset
-  Ctrl+Z             Annulla ultimo spostamento/crop
+  Ctrl+Z             Annulla ultimo spostamento/crop/cestino
   Esc                Chiudi finestra aperta / esci
   Q                  Esci
 
@@ -1198,3 +1198,58 @@ Traduzioni (v1.47.0)
     Alfabetico / Uso recente / Frequenza, Stream Deck gestito da Image
     Sorter, Privacy > Modifica...). Il bottone Naviga della barra
     principale in inglese si chiama "Browser"
+
+NOVITÀ v1.47 → v1.48
+--------------------
+Ritaglio e Ridimensiona
+  - Tasto preset durante il ritaglio: ritaglia e sposta in un gesto
+    solo, e il ritaglio prosegue sull'immagine seguente. Shift+tasto
+    preset sposta senza ritagliare. Suono per il ritaglio, doppio per
+    ritaglia e sposta
+  - Ctrl+Z durante il ritaglio: torna sull'immagine ritagliata e la
+    ripristina; ritaglia e sposta si annulla in un passo solo
+  - SALTA, INDIETRO e CANC del Deck e la rotella funzionano restando nel
+    ritaglio; ruotando, il ritaglio si riapre sull'immagine ruotata
+  - Ridimensiona: finestra rifatta, "Mantieni proporzioni" accanto alle
+    dimensioni, rapporto dell'immagine attuale e di quella nuova. Finché
+    è aperta i tasti preset e CANC sono sospesi
+  - Ritaglia e Ridimensiona: aprirne uno chiude l'altro, e non restano
+    più sopra agli altri programmi
+Deck
+  - I preset di ogni colonna sono ricordati fra le sessioni; mai due
+    colonne uguali (sceglierne uno già aperto scambia le colonne)
+  - Colonne trascinabili dal pallino; tasto destro sul nome = rinomina
+    il preset; riga in fondo col percorso del tasto sotto il mouse;
+    simbolo sui tasti che portano alla stessa cartella
+  - CANC del Deck: doppio tocco al posto della finestra di conferma
+Naviga e Timeline
+  - Tasti preset e CANC agiscono sull'ultima finestra usata: principale,
+    Naviga o Timeline
+  - Conferma prima di spostare una cartella intera con un tasto preset
+  - Un gruppo di file spostato si annulla con un solo Ctrl+Z; Ctrl+Z
+    recupera anche i file cestinati
+  - Timeline: CANC a doppio tocco come nel resto del programma;
+    Ctrl+CANC anche in Naviga e Timeline
+  - Conversioni: l'originale va nel cestino di transito
+  - Copia posizione GPS: coordinate anche negli appunti di sistema, con
+    una finestrella da cui selezionarle
+  - Mappa GPS: nuovo sfondo (quello precedente veniva bloccato), più
+    vista satellite
+Sicurezza dei file
+  - Ritaglio, rotazione e ridimensionamento conservano data di scatto,
+    GPS, profilo colore e verso della foto
+  - Annulla e spostamenti non sovrascrivono mai un file esistente;
+    voti, colori e tag seguono il file
+  - Configurazione, Storico e voti salvati in modo sicuro: se un file
+    risulta danneggiato se ne conserva una copia
+  - Le GIF animate non vengono più ruotate (si perdeva l'animazione)
+  - Cestino di transito: oltre il limite di spazio parte il file
+    cestinato da più tempo
+  - Convertendo da Timeline non si possono più perdere i voti
+Velocità
+  - Naviga e tasti preset più rapidi nelle cartelle grandi; tolto
+    codice mai usato
+Inglese
+  - Tradotti i testi rimasti in italiano: avvisi, finestre di conferma e
+    i loro titoli, messaggi di stato, suggerimenti, comandi del Deck,
+    Analisi cartelle, Timeline

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Image Sorter
 # Python 3.8+ / tkinter / Linux
-VERSION = "1.47.30"
+VERSION = "1.48.0"
 #
 # Struttura classi:
 #   DuplicateFinder     — ricerca doppioni (3 tab: SHA256, rapida, A vs B)
@@ -797,7 +797,14 @@ def _auto_translate(event):
         return
     w = event.widget
     try:
-        if w.winfo_class() not in _AUTO_TR_CLASSES:
+        _cls = w.winfo_class()
+        if _cls in ("Toplevel", "Tk"):
+            t = w.title()           # titolo della finestra
+            n = _tr_text(t)
+            if n != t:
+                w.title(n)
+            return
+        if _cls not in _AUTO_TR_CLASSES:
             return
         t = w.cget("text")
         if not t:
@@ -2513,6 +2520,8 @@ def _tooltip_tr(txt):
             part = _IT_EN[part]
         elif part.startswith("Tasto: "):
             part = "Key: " + part[len("Tasto: "):]
+        else:
+            part = _tr_text(part)
         out.append(part)
     return "  |  ".join(out)
 
@@ -4088,6 +4097,8 @@ def browse_icon_hud(parent, title="Scegli immagine", initial_dir=None):
 
 def _hud_yesno_simple(parent, title, msg, yes_label="Sì", no_label="No"):
     """Dialog di conferma HUD minimale (funzione globale, no ImageSorter)."""
+    title, msg = _ui(title), _ui(msg)
+    yes_label, no_label = _ui(yes_label), _ui(no_label)
     result = [False]
     dlg = tk.Toplevel(parent)
     dlg.withdraw()
@@ -6486,12 +6497,12 @@ class DuplicateFinder:
                                 "note": f"doppioni: A vs B ({side_label}, "
                                        f"selezione multipla)"})
                 lb.delete(idx)
-                lb.insert(idx, tk_safe(f"  [cestinato]  {os.path.basename(fpath)}"))
+                lb.insert(idx, tk_safe(_ui(f"  [cestinato]  {os.path.basename(fpath)}")))
                 lb.itemconfig(idx, fg=MUTED_COLOR)
                 row_map[idx] = None
                 done += 1
                 trashed_paths.append(fpath)
-        self._ab_result_lbl.config(text=tk_safe(f"{done} file cestinati"))
+        self._ab_result_lbl.config(text=tk_safe(_ui(f"{done} file cestinati")))
         upd = getattr(self, "_ab_update_preview", None)
         if upd:
             upd()
@@ -6512,7 +6523,7 @@ class DuplicateFinder:
             append_history({"action": "trashed_transit", "files": [fpath],
                             "dest": dest, "note": "doppioni: A vs B"})
             lb.delete(idx)
-            lb.insert(idx, tk_safe(f"  [cestinato]  {os.path.basename(fpath)}"))
+            lb.insert(idx, tk_safe(_ui(f"  [cestinato]  {os.path.basename(fpath)}")))
             lb.itemconfig(idx, fg=MUTED_COLOR)
             row_map[idx] = None
             upd = getattr(self, "_ab_update_preview", None)
@@ -7792,7 +7803,7 @@ class DuplicateFinder:
         # Aggiorna label intestazioni con percorsi
         # (non possiamo accedere agli header label facilmente, usiamo status)
         self._ab_status_lbl.config(
-            text=tk_safe(f"A: {dir_a}   |   B: {dir_b}   |   {len(matches)} coppie"))
+            text=tk_safe(_ui(f"A: {dir_a}   |   B: {dir_b}   |   {len(matches)} coppie")))
 
     def _render_ab_matches(self, matches):
         """(Ri)disegna le due listbox A/B a partire da una lista di coppie
@@ -7934,8 +7945,8 @@ class DuplicateFinder:
             files = sorted(files, key=_copy_score)
             total_sz = sum(fi["size"] for fi in files)
             suffix   = f"hash {str(h)[:10]}" if label_hash else ""
-            header   = tk_safe(f"  --- {len(files)} file identici | "
-                               f"{self._fmt(total_sz)} | {suffix} ---")
+            header   = tk_safe(_ui(f"  --- {len(files)} file identici | "
+                                   f"{self._fmt(total_sz)} | {suffix} ---"))
             rows = [(header, PANEL_COLOR, "#ff88cc", None)]
             folders = set()
             for i, fi in enumerate(files):
@@ -8101,7 +8112,7 @@ class DuplicateFinder:
                                 if p == trashed_path:
                                     short = os.path.basename(trashed_path)
                                     child.delete(i)
-                                    child.insert(i, tk_safe(f"  -- CESTINATO: {short}"))
+                                    child.insert(i, tk_safe(_ui(f"  -- CESTINATO: {short}")))
                                     child.itemconfig(i, fg=MUTED_COLOR, bg=BG_COLOR)
                                     rp[i] = None
                                     break
@@ -8183,7 +8194,7 @@ class DuplicateFinder:
                             "dest": dest, "note": "doppioni: menu contestuale"})
             short = os.path.basename(fpath)
             lb.delete(idx)
-            lb.insert(idx, tk_safe(f"  -- CESTINATO: {short}"))
+            lb.insert(idx, tk_safe(_ui(f"  -- CESTINATO: {short}")))
             lb.itemconfig(idx, fg=MUTED_COLOR, bg=BG_COLOR)
             lb.selection_set(idx)
             lb.see(idx)
@@ -8320,7 +8331,7 @@ class DuplicateFinder:
         return f"{b:.1f} TB"
 
     def _set_st(self, lbl, msg):
-        msg = tk_safe(str(msg))
+        msg = tk_safe(_ui(str(msg)))
         self.win.after(0, lambda: lbl.config(text=msg)
                        if self.win.winfo_exists() else None)
 
@@ -9643,7 +9654,7 @@ class FolderBrowser:
         try:
             self._status_path_lbl.config(text="")
             self._status_name_lbl.config(
-                text=tk_safe(str(text)), fg=color or MUTED_COLOR)
+                text=tk_safe(_ui(str(text))), fg=color or MUTED_COLOR)
             self._status_tags_lbl.config(text="")
         except Exception:
             pass
@@ -9659,7 +9670,7 @@ class FolderBrowser:
                 text=tk_safe(path_part),
                 fg=color or MUTED_COLOR)
             self._status_name_lbl.config(
-                text=tk_safe(name_part),
+                text=tk_safe(_ui(name_part)),
                 fg=HUD_CYAN)
         except Exception:
             pass
@@ -15403,7 +15414,7 @@ class FolderBrowser:
                 return
             new_path = os.path.join(parent, new_name)
             if os.path.exists(new_path):
-                msg.config(text="Nome già esistente.")
+                msg.config(text=_ui("Nome già esistente."))
                 return
             try:
                 os.rename(folder_path, new_path)
@@ -15505,11 +15516,11 @@ class FolderBrowser:
         def _save():
             new_base = sanitize_name(var.get())
             if not new_base:
-                msg.config(text="Nome non valido.")
+                msg.config(text=_ui("Nome non valido."))
                 return
             new_path = os.path.join(folder, new_base + ext)
             if os.path.exists(new_path) and new_path != filepath:
-                msg.config(text="Nome già esistente.")
+                msg.config(text=_ui("Nome già esistente."))
                 return
             try:
                 os.rename(filepath, new_path)
@@ -15631,7 +15642,7 @@ class FolderBrowser:
         def do_rename(event=None):
             new_base = sanitize_name(var.get().strip())
             if not new_base:
-                msg.config(text="Nome non valido.")
+                msg.config(text=_ui("Nome non valido."))
                 return
             new_path = os.path.join(folder, new_base + ext)
             if new_path == filepath:
@@ -18746,7 +18757,7 @@ class CropOverlay:
             else:
                 new_name = sanitize_name(name_var.get().strip())
                 if not new_name:
-                    msg.config(text="Nome non valido.")
+                    msg.config(text=_ui("Nome non valido."))
                     return
                 # Assicura estensione corretta
                 if not new_name.lower().endswith(ext.lower()):
@@ -19867,7 +19878,7 @@ class SettingsDialog:
                     f"{'+'.join(keys)}: {os.path.basename(p) or p}"
                     for p, keys in duplicates.items())
                 self._dup_lbl.config(
-                    text=tk_safe(f"  Percorsi duplicati: {paths_str}"),
+                    text=tk_safe(_ui(f"  Percorsi duplicati: {paths_str}")),
                     fg=PRIVACY_RED)
             else:
                 self._dup_lbl.config(text="", fg=MUTED_COLOR)
@@ -20781,7 +20792,7 @@ class SettingsDialog:
                      font=("TkFixedFont", 8), bg=BG_COLOR, fg=MUTED_COLOR
                      ).pack(anchor="w", padx=2, pady=6)
             return
-        self._group_membership_title.config(text=f"Tag nel gruppo '{group}':")
+        self._group_membership_title.config(text=_ui(f"Tag nel gruppo '{group}':"))
         all_tags = metadata_store.get_all_tags()
         member_tags = set(metadata_store.get_tag_groups().get(group, []))
         if not all_tags:
@@ -21416,7 +21427,7 @@ class SettingsDialog:
             if hasattr(self, "_deck_selkey_lbl"):
                 try:
                     self._deck_selkey_lbl.config(
-                        text=f"Tasto {ki+1}  -  Pagina {pi+1}")
+                        text=_ui(f"Tasto {ki+1}  -  Pagina {pi+1}"))
                 except Exception:
                     pass
 
@@ -21653,11 +21664,11 @@ class SettingsDialog:
                     # non l'etichetta italiana: e' quello che _deck_execute_
                     # action() cerca in DECK_COMMAND_FUNCS. Il menu mostra
                     # le etichette e traduce dall'una all'altra.
-                    id_per_etichetta = {lbl: cid for cid, lbl in
+                    id_per_etichetta = {_ui(lbl): cid for cid, lbl in
                                         DECK_COMMAND_LABELS.items()}
-                    etichette = list(DECK_COMMAND_LABELS.values())
+                    etichette = list(id_per_etichetta)
                     cmd_var = tk.StringVar(
-                        value=DECK_COMMAND_LABELS.get(param_var.get(), ""))
+                        value=_ui(DECK_COMMAND_LABELS.get(param_var.get(), "")))
                     cb = ttk.Combobox(param_fr, textvariable=cmd_var,
                                       values=etichette, state="readonly",
                                       font=("TkFixedFont", 9), width=30)
@@ -21785,7 +21796,7 @@ class SettingsDialog:
                             return
                         _cattura["attiva"] = True
                         e.config(bg=HIGHLIGHT)
-                        btn_cattura.config(text="Premi un tasto...", bg=HIGHLIGHT)
+                        btn_cattura.config(text=_ui("Premi un tasto..."), bg=HIGHLIGHT)
                         e.focus_set()
                         e.bind("<KeyPress>", _on_key_capture)
 
@@ -24248,6 +24259,7 @@ class ImageSorter:
         """Mostra un messaggio HUD temporaneo centrato sul canvas."""
         if not hasattr(self, 'canvas') or not self.canvas.winfo_exists():
             return
+        msg = _ui(msg)
         col = color or HUD_CYAN
         self.canvas.delete(tag)
         cw = max(self.canvas.winfo_width(),  100)
@@ -24628,7 +24640,7 @@ class ImageSorter:
 
         total = get_pdf_page_count(fp)
         cur   = self._pdf_page.get(fp, 1)
-        self._pdf_page_label.config(text=f"Pag. {cur}/{total}")
+        self._pdf_page_label.config(text=_ui(f"Pag. {cur}/{total}"))
 
         # Ricostruisci la barra ogni volta che cambia il file o il tipo (1pg vs multipg)
         fp_changed    = getattr(self, '_pdf_bar_fp', None) != fp
@@ -25394,7 +25406,7 @@ class ImageSorter:
         def _enter(e):
             self.canvas.config(cursor="hand2")
             self.canvas.delete(_tip)
-            _tid = self.canvas.create_text(_x - _r - 8, y, text=tk_safe(testo),
+            _tid = self.canvas.create_text(_x - _r - 8, y, text=tk_safe(_ui(testo)),
                                            anchor="e", fill=fill,
                                            font=("TkFixedFont", 8, "bold"),
                                            tags=_tip)
@@ -25460,7 +25472,7 @@ class ImageSorter:
             with open(ERROR_LOG_FILE, "r", errors="replace") as f:
                 testo = f.read()
         except Exception as ex:
-            testo = f"Impossibile leggere il log:\n{ex}"
+            testo = _ui(f"Impossibile leggere il log:\n{ex}")
         if len(testo) > 20000:
             testo = ("[...] parte iniziale omessa\n\n" + testo[-20000:])
 
@@ -25555,14 +25567,14 @@ class ImageSorter:
             """
             if not _svuota_armato[0]:
                 _svuota_armato[0] = True
-                _btn_svuota.config(text=tk_safe("Sicuro? Clicca ancora"),
+                _btn_svuota.config(text=tk_safe(_ui("Sicuro? Clicca ancora")),
                                    bg=HIGHLIGHT)
                 if _svuota_job[0]:
                     win.after_cancel(_svuota_job[0])
                 def _disarma():
                     _svuota_armato[0] = False
                     if _btn_svuota.winfo_exists():
-                        _btn_svuota.config(text=tk_safe("Svuota log"),
+                        _btn_svuota.config(text=tk_safe(_ui("Svuota log")),
                                            bg=ACCENT_COLOR)
                 _svuota_job[0] = win.after(3000, _disarma)
                 return
@@ -25579,9 +25591,9 @@ class ImageSorter:
             txt.delete("1.0", "end")
             txt.insert("1.0", "(log svuotato)")
             txt.config(state="disabled")
-            _btn_svuota.config(text=tk_safe("Svuotato"), bg=SUCCESS)
+            _btn_svuota.config(text=tk_safe(_ui("Svuotato")), bg=SUCCESS)
             win.after(1400, lambda: _btn_svuota.winfo_exists() and
-                      _btn_svuota.config(text=tk_safe("Svuota log"),
+                      _btn_svuota.config(text=tk_safe(_ui("Svuota log")),
                                         bg=ACCENT_COLOR))
 
         # Con side="right" il primo impacchettato finisce piu' a destra.
@@ -26471,8 +26483,8 @@ class ImageSorter:
         ch = self.canvas.winfo_height()
         self.canvas.create_text(
             cw // 2, ch // 2,
-            text=f"FATTO!\n\n{self.moved_count} immagini spostate.\n\n"
-                 f"Premi [O] per aprire una nuova cartella.",
+            text=_ui(f"FATTO!\n\n{self.moved_count} immagini spostate.\n\n"
+                     f"Premi [O] per aprire una nuova cartella."),
             font=("TkFixedFont", 16, "bold"),
             fill=HIGHLIGHT, justify="center")
         self.progress_label.config(
@@ -26485,9 +26497,9 @@ class ImageSorter:
         ch = max(self.canvas.winfo_height(), 100)
         self.canvas.create_text(
             cw // 2, ch // 2,
-            text="Benvenuto in Image Sorter\n\n"
-                 "Premi  [O]  per scegliere una cartella\n"
-                 "oppure usa il pulsante 'Apri cartella' in alto.",
+            text=_ui("Benvenuto in Image Sorter\n\n"
+                     "Premi  [O]  per scegliere una cartella\n"
+                     "oppure usa il pulsante 'Apri cartella' in alto."),
             font=("TkFixedFont", 14),
             fill=MUTED_COLOR, justify="center")
         self.progress_label.config(text="  Nessuna cartella aperta")
@@ -27596,10 +27608,10 @@ class ImageSorter:
                 new_w = int(w_var.get())
                 new_h = int(h_var.get())
             except ValueError:
-                msg.config(text="Larghezza e altezza devono essere numeri interi.")
+                msg.config(text=_ui("Larghezza e altezza devono essere numeri interi."))
                 return
             if new_w <= 0 or new_h <= 0:
-                msg.config(text="Le dimensioni devono essere maggiori di zero.")
+                msg.config(text=_ui("Le dimensioni devono essere maggiori di zero."))
                 return
             if new_w == ow and new_h == oh:
                 win.destroy()
@@ -28318,14 +28330,14 @@ class ImageSorter:
         def do_rename(event=None):
             new_base = sanitize_name(var.get().strip())
             if not new_base:
-                msg.config(text="Nome non valido.")
+                msg.config(text=_ui("Nome non valido."))
                 return "break"
             new_path = os.path.join(folder, new_base + ext)
             if new_path == filepath:
                 self._close_action_bar()
                 return "break"
             if os.path.exists(new_path):
-                msg.config(text="Nome già esistente.")
+                msg.config(text=_ui("Nome già esistente."))
                 return "break"
             try:
                 os.rename(filepath, new_path)
@@ -30050,7 +30062,7 @@ class ImageSorter:
                                  stderr=subprocess.DEVNULL)
                 win.destroy()
             except FileNotFoundError:
-                msg.config(text=f"'{prog}' non trovato.")
+                msg.config(text=_ui(f"'{prog}' non trovato."))
             except Exception as ex:
                 msg.config(text=str(ex)[:40])
 
@@ -30567,6 +30579,7 @@ class ImageSorter:
         calma (es. "Configurazione salvata"), non per gli errori, che
         restano chiusi solo a mano."""
         par = parent or self.root
+        title, message = _ui(title), _ui(message)
         dlg = tk.Toplevel(par)
         dlg.withdraw()
         dlg.title(title)
@@ -30747,6 +30760,7 @@ class ImageSorter:
                     ok_label="OK", parent=None):
         """Dialog HUD con un campo di testo. Restituisce la stringa o None."""
         parent = parent or self.root
+        title, message = _ui(title), _ui(message)
         result = [None]
         dlg = tk.Toplevel(parent)
         dlg.withdraw()
@@ -30769,7 +30783,7 @@ class ImageSorter:
                        width=38)
         ent.pack(padx=24, pady=(0, 4), ipady=3)
         if hint:
-            tk.Label(dlg, text=tk_safe(hint), font=("TkFixedFont", 7),
+            tk.Label(dlg, text=tk_safe(_ui(hint)), font=("TkFixedFont", 7),
                      bg=BG_COLOR, fg=MUTED_COLOR, justify="left"
                      ).pack(padx=24, pady=(0, 10), anchor="w")
 
@@ -30806,6 +30820,7 @@ class ImageSorter:
         esistente, dove le alternative sensate sono tre.
         """
         parent = parent or self.root
+        title, message = _ui(title), _ui(message)
         result = [None]
         dlg = tk.Toplevel(parent)
         dlg.withdraw()
@@ -30845,6 +30860,8 @@ class ImageSorter:
 
     def _hud_yesno(self, title, message, yes_label="Sì", no_label="No", parent=None):
         """Dialog Sì/No in stile HUD. Restituisce True se confermato."""
+        title, message = _ui(title), _ui(message)
+        yes_label, no_label = _ui(yes_label), _ui(no_label)
         parent = parent or self.root
         result = [False]
         dlg = tk.Toplevel(parent)
@@ -31527,4 +31544,10 @@ def main():
     root.mainloop()
 
 if __name__ == "__main__":
+    # Da qui "from image_sorter import ..." negli altri moduli trova QUESTO
+    # programma. Prima trovava una seconda copia, con voti, Storico e
+    # lingua suoi: convertire un file da Timeline poteva perdere i voti.
+    # Non piu' in alto: timeline.py importa i nomi qui sopra mentre il
+    # file e' ancora a meta'.
+    sys.modules["image_sorter"] = sys.modules["__main__"]
     main()

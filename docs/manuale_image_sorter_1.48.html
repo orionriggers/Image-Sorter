@@ -235,8 +235,8 @@
 <nav class="toc">
   <div class="brand">
     <div class="name">IMAGE SORTER</div>
-    <div class="ver">Manuale v1.47.x</div>
-    <a class="lang-switch" href="manuale_image_sorter_1.47_en.html">English version →</a>
+    <div class="ver">Manuale v1.48.x</div>
+    <a class="lang-switch" href="manuale_image_sorter_1.48_en.html">English version →</a>
   </div>
   <a href="#intro"><span class="toc-num">00</span> Introduzione</a>
   <a href="#installazione"><span class="toc-num">01</span> Installazione</a>
@@ -638,7 +638,9 @@ associata; con <span class="kbd">Ctrl</span>+numero viene copiato lasciando inta
    <img src="deck.png" alt="Finestra Deck flottante con la griglia di smistamento">
 
     <h3 class="subhead">Annullare uno spostamento <span class="subtag">// Ctrl+←</span></h3>
-    <p><span class="kbd">Ctrl</span>+<span class="kbd">←</span> annulla l'ultimo spostamento e ripristina il file nella sorgente.</p>
+    <p><span class="kbd">Ctrl</span>+<span class="kbd">←</span> annulla l'ultimo spostamento e ripristina il file nella sorgente. Anche <span class="kbd">Ctrl</span>+<span class="kbd">Z</span>, che recupera pure i file cestinati. Un gruppo di file spostati insieme si annulla con una sola pressione, e nessun file esistente viene mai sovrascritto.</p>
+    <h3 class="subhead">Su quale finestra agiscono i tasti <span class="subtag">// preset e Canc</span></h3>
+    <p>Con Naviga o Timeline aperti, i tasti preset e <span class="kbd">Canc</span> (da tastiera e da Deck) agiscono sull'ultima finestra usata: se è Naviga o Timeline, sui file selezionati lì; se è quella principale, sull'immagine a schermo. Prima di spostare una cartella intera viene chiesta conferma.</p>
     <h3 class="subhead">Cestino sicuro <span class="subtag">// doppio Canc</span></h3>
     <p>Con <span class="kbd">Canc</span> due volte, oppure <span class="kbd">Canc</span> + <span class="kbd">Invio</span>, il file viene spostato in una cartella di transito e non eliminato direttamente. Rimane recuperabile tramite lo storico finché il transito non viene svuotato.</p>
 
@@ -687,7 +689,7 @@ associata; con <span class="kbd">Ctrl</span>+numero viene copiato lasciando inta
     <p class="desc">Il menu contestuale dell'immagine raccoglie le operazioni di modifica, apertura e gestione del file corrente.</p>
     <div class="feature-grid">
       <div class="feature"><h3>Ritaglia</h3><p>Apre l'overlay interattivo di ritaglio.</p></div>
-      <div class="feature"><h3>Ridimensiona</h3><p>Apre il pannello di gestione delle misure e proporzioni di ritaglio.</p></div>
+      <div class="feature"><h3>Ridimensiona</h3><p>Cambia larghezza e altezza dell'immagine, mantenendo se si vuole le proporzioni; mostra il rapporto dell'immagine attuale e di quella nuova.</p></div>
       <div class="feature"><h3>Rinomina</h3><p>Modifica il nome del file direttamente nell'interfaccia.</p></div>
       <div class="feature"><h3>Ruota</h3><p>Ruota di 90° in senso orario o antiorario e salva l'immagine.</p></div>
 
@@ -701,6 +703,7 @@ associata; con <span class="kbd">Ctrl</span>+numero viene copiato lasciando inta
 
     <h3 class="subhead">Ritaglio interattivo <span class="subtag">// Crop Overlay</span></h3>
     <p>Il ritaglio avviene direttamente sull'immagine tramite una selezione interattiva. L'area viene mantenuta entro i limiti dell'originale e una selezione troppo piccola viene rifiutata.</p>
+    <p>Ritaglio, rotazione e ridimensionamento conservano data di scatto, GPS, colori e verso della foto. Ritaglia e Ridimensiona non stanno aperti insieme: aprirne uno chiude l'altro.</p>
     <p>Quando il crop sovrascrive l'originale viene creato un backup per consentire il recupero; se si salva con un nuovo nome l'originale resta intatto.</p>
 
 
@@ -721,6 +724,8 @@ associata; con <span class="kbd">Ctrl</span>+numero viene copiato lasciando inta
 
 
      <div class="callout"><span class="label">Magnete</span> Durante il ritaglio, avvicinando un handle a una linea guida (griglia dei terzi, bordo dell'immagine, centro) questo vi si aggancia automaticamente entro una piccola distanza di tolleranza, facilitando ritagli precisi e allineati senza necessità di posizionamento manuale millimetrico. Aggancia anche i bordi che occupano solo una parte dell'immagine, cercati nel tratto coperto dal lato che si sta trascinando. Disattivabile per un controllo libero del ritaglio. Tenendo premuto <span class="kbd">Shift</span> mentre si trascina, si inverte la modalità attiva.</div>
+
+     <div class="callout"><span class="label">Ritaglia e sposta</span> un tasto preset (<span class="kbd">1</span>–<span class="kbd">9</span>, <span class="kbd">0</span>) ritaglia e sposta il file in un gesto solo, e il ritaglio prosegue sull'immagine seguente; con <span class="kbd">Shift</span> sposta senza ritagliare. <span class="kbd">Ctrl</span>+<span class="kbd">Z</span> torna sull'immagine e annulla tutto in un passo.</div>
 
      <div class="callout"><span class="label">Durante il ritaglio</span> le frecce <span class="kbd">→</span>/<span class="kbd">←</span> passano all'immagine successiva/precedente restando nel ritaglio, saltando video, PDF e file danneggiati; <span class="kbd">Canc</span> due volte cestina il file e passa al successivo, sempre nel ritaglio. La barra dei comandi sta su due righe: doppio clic sul titolo per raccoglierla in una riga sola.</div>
 
@@ -901,6 +906,14 @@ associata; con <span class="kbd">Ctrl</span>+numero viene copiato lasciando inta
         <h3>Mappa GPS</h3>
         <p>Apre una mappa interattiva con tutti i file che hanno coordinate
         GPS nell'EXIF, per rivedere un viaggio per luogo invece che per data.</p>
+      </div>
+      <div class="feature">
+        <h3>Cestino e annullamento</h3>
+        <p><span class="kbd">Canc</span> due volte (o <span class="kbd">Canc</span>+<span class="kbd">Invio</span>) cestina i file selezionati, <span class="kbd">Ctrl</span>+<span class="kbd">Z</span> li recupera — come in Naviga e nel visualizzatore.</p>
+      </div>
+      <div class="feature">
+        <h3>Copia posizione GPS</h3>
+        <p>Dal menu tasto destro (anche in Naviga e nel visualizzatore): le coordinate vanno negli appunti, pronte da incollare, e compaiono in una finestrella.</p>
       </div>
       <div class="feature">
         <h3>Filtri nella barra laterale</h3>
@@ -1119,6 +1132,14 @@ associata; con <span class="kbd">Ctrl</span>+numero viene copiato lasciando inta
         principale: le frecce passano subito all'immagine successiva, senza
         dover cliccare sull'immagine.</p>
       </div>
+      <div class="feature">
+        <h3>Colonne ricordate e spostabili</h3>
+        <p>Ogni colonna riapre col suo preset. Si riordinano trascinando il pallino in cima; scegliere un preset già aperto scambia le due colonne. Tasto destro sul nome: rinomina il preset.</p>
+      </div>
+      <div class="feature">
+        <h3>Dove va a finire</h3>
+        <p>La riga in fondo mostra il percorso completo del tasto sotto il mouse; un simbolo segna i tasti che portano alla stessa cartella.</p>
+      </div>
     </div>
 
 
@@ -1332,7 +1353,9 @@ associata; con <span class="kbd">Ctrl</span>+numero viene copiato lasciando inta
       <tr><td><span class="kbd">K</span></td><td>Ritaglia</td></tr>
       <tr><td><span class="kbd">→</span> / <span class="kbd">←</span> durante il ritaglio</td><td>Immagine successiva / precedente</td></tr>
       <tr><td><span class="kbd">Invio</span> durante il ritaglio</td><td>Ritaglia prossimo</td></tr>
-      <tr><td><span class="kbd">Ctrl</span>+<span class="kbd">Z</span></td><td>Annulla ultimo crop</td></tr>
+      <tr><td><span class="kbd">1</span>–<span class="kbd">9</span>, <span class="kbd">0</span> durante il ritaglio</td><td>Ritaglia e sposta</td></tr>
+      <tr><td><span class="kbd">Shift</span>+<span class="kbd">1</span>–<span class="kbd">9</span> durante il ritaglio</td><td>Sposta senza ritagliare</td></tr>
+      <tr><td><span class="kbd">Ctrl</span>+<span class="kbd">Z</span></td><td>Annulla ultimo crop, spostamento o cestino</td></tr>
 
       <tr><th colspan="2">PDF multipagina</th></tr>
       <tr><td><span class="kbd">↑</span> / <span class="kbd">↓</span></td><td>Pagina precedente / successiva</td></tr>
@@ -1356,7 +1379,7 @@ associata; con <span class="kbd">Ctrl</span>+numero viene copiato lasciando inta
 </div>
 
 <footer>
-  Image Sorter v1.47.x — Manuale con sezione installazione.
+  Image Sorter v1.48.x — Manuale con sezione installazione.
   Creative Commons Attribution (CC BY) — Carlo Porrone, 2026.
 </footer>
 

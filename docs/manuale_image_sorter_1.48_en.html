@@ -235,8 +235,8 @@
 <nav class="toc">
   <div class="brand">
     <div class="name">IMAGE SORTER</div>
-    <div class="ver">Manual v1.47.x</div>
-    <a class="lang-switch" href="manuale_image_sorter_1.47.html">Versione italiana →</a>
+    <div class="ver">Manual v1.48.x</div>
+    <a class="lang-switch" href="manuale_image_sorter_1.48.html">Versione italiana →</a>
   </div>
   <a href="#intro"><span class="toc-num">00</span> Introduction</a>
   <a href="#installazione"><span class="toc-num">01</span> Installation</a>
@@ -252,10 +252,10 @@
   <a href="#cronologia"><span class="toc-num">08</span> History &amp; recovery</a>
   <a href="#impostazioni"><span class="toc-num">09</span> Settings</a>
   <a class="sub" href="#imp-preset">Preset</a>
-  <a class="sub" href="#imp-dest">Destinazioni (Destinations)</a>
-  <a class="sub" href="#imp-view">Visualizza (Display)</a>
+  <a class="sub" href="#imp-dest">Destinations</a>
+  <a class="sub" href="#imp-view">Display</a>
   <a class="sub" href="#imp-tags">Tag</a>
-  <a class="sub" href="#imp-keys">Tasti (Keys)</a>
+  <a class="sub" href="#imp-keys">Keys</a>
   <a class="sub" href="#imp-deck-tab">Stream Deck</a>
   <a class="sub" href="#imp-info">Info</a>
   <a href="#deck-window"><span class="toc-num">10</span> Deck window</a>
@@ -576,7 +576,7 @@
       </div>
       <div class="feature">
         <h3>Compare mode</h3>
-        <p>"Confronta" button (or key <span class="kbd">W</span>): places two smaller previews next
+        <p>"Compare" button (or key <span class="kbd">W</span>): places two smaller previews next
         to the main image, previous and next, which follow navigation on
         their own — view-only, handy for a quick before/after. See the
         dedicated section below.</p>
@@ -624,7 +624,7 @@
     <div class="feature-grid">
       <div class="feature"><h3>① Open a source</h3><p>Press <span class="kbd">O</span> or use <strong>Naviga</strong> (Browse) to pick a folder.</p></div>
       <div class="feature"><h3>② Judge</h3><p>View images, videos and PDFs; use zoom, fit and info overlays.</p></div>
-      <div class="feature"><h3>③ Quick compare</h3><p><strong>Confronta</strong> (Compare) splits the screen into 3 columns,
+      <div class="feature"><h3>③ Quick compare</h3><p><strong>Compare</strong> splits the screen into 3 columns,
 for a faster check across a sequence of similar images.</p></div>
       <div class="feature"><h3>④ Sort</h3><p><span class="kbd">1–9</span> and <span class="kbd">0</span> move the file to the active preset.
          <br> <span class="kbd">Ctrl+number</span> copies it to the active preset instead.</p></div>
@@ -644,7 +644,9 @@ associated destination; <span class="kbd">Ctrl</span>+number copies it, leaving 
    <img src="deck.png" alt="Floating Deck window with the sorting grid">
 
     <h3 class="subhead">Undoing a move <span class="subtag">// Ctrl+←</span></h3>
-    <p><span class="kbd">Ctrl</span>+<span class="kbd">←</span> undoes the last move and restores the file to its source folder.</p>
+    <p><span class="kbd">Ctrl</span>+<span class="kbd">←</span> undoes the last move and restores the file to its source folder. So does <span class="kbd">Ctrl</span>+<span class="kbd">Z</span>, which also recovers trashed files. A group of files moved together is undone with a single press, and an existing file is never overwritten.</p>
+    <h3 class="subhead">Which window the keys act on <span class="subtag">// presets and Del</span></h3>
+    <p>With Naviga or Timeline open, preset keys and <span class="kbd">Del</span> (from the keyboard or the Deck) act on the last window used: if it is Naviga or Timeline, on the files selected there; if it is the main one, on the image on screen. Moving a whole folder asks for confirmation first.</p>
     <h3 class="subhead">Safe trash <span class="subtag">// double Del</span></h3>
     <p>Pressing <span class="kbd">Del</span> twice, or <span class="kbd">Del</span> + <span class="kbd">Enter</span>, moves the file to a transit folder instead of deleting it directly. It stays recoverable from History until the transit folder is emptied.</p>
 
@@ -692,14 +694,14 @@ associated destination; <span class="kbd">Ctrl</span>+number copies it, leaving 
     <h2>Editing a file <span class="tag">// context menu</span></h2>
     <p class="desc">The image's context menu gathers the editing, opening and management operations for the current file.</p>
     <div class="feature-grid">
-      <div class="feature"><h3>Ritaglia (Crop)</h3><p>Opens the interactive crop overlay.</p></div>
-      <div class="feature"><h3>Ridimensiona (Resize)</h3><p>Opens the panel for managing crop dimensions and aspect ratio.</p></div>
-      <div class="feature"><h3>Rinomina (Rename)</h3><p>Edits the file name directly in the interface.</p></div>
-      <div class="feature"><h3>Ruota (Rotate)</h3><p>Rotates 90° clockwise or counter-clockwise and saves the image.</p></div>
+      <div class="feature"><h3>Crop</h3><p>Opens the interactive crop overlay.</p></div>
+      <div class="feature"><h3>Resize</h3><p>Changes the image's width and height, keeping the proportions if wanted; shows the aspect ratio of the current and the new image.</p></div>
+      <div class="feature"><h3>Rename</h3><p>Edits the file name directly in the interface.</p></div>
+      <div class="feature"><h3>Rotate</h3><p>Rotates 90° clockwise or counter-clockwise and saves the image.</p></div>
 
-      <div class="feature"><h3>Modifica con.. (Edit with..)</h3><p>Lets you choose the default editing program, which is remembered from then on.</p></div>
+      <div class="feature"><h3>Edit with..</h3><p>Lets you choose the default editing program, which is remembered from then on.</p></div>
 
-      <div class="feature"><h3>Rating e ColorFlag</h3><p>Immediate view and edit of a rating or a colored label.</p></div>
+      <div class="feature"><h3>Rating and ColorFlag</h3><p>Immediate view and edit of a rating or a colored label.</p></div>
     </div>
 
     <img src="menu_contestuale.png" alt="File context menu, with the editing and opening entries">
@@ -707,6 +709,7 @@ associated destination; <span class="kbd">Ctrl</span>+number copies it, leaving 
 
     <h3 class="subhead">Interactive crop <span class="subtag">// Crop Overlay</span></h3>
     <p>Cropping happens directly on the image through an interactive selection. The area is kept within the bounds of the original, and a selection that is too small is rejected.</p>
+    <p>Crop, rotation and resize keep the photo's date taken, GPS, colors and orientation. Crop and Resize are never open together: opening one closes the other.</p>
     <p>When the crop overwrites the original, a backup is created to allow recovery; if you save under a new name the original stays untouched.</p>
 
 
@@ -719,13 +722,15 @@ associated destination; <span class="kbd">Ctrl</span>+number copies it, leaving 
     <div class="feature"><h3>Aspect ratio</h3><p>Manage the height/width ratio of the image, free-form or with preset values.</p></div>
     <div class="feature"><h3>Remember size</h3><p>Keeps the crop area's dimensions between sessions.</p></div>
     <div class="feature"><h3>Magnet</h3><p>Automatic snapping of the crop line.</p></div>
-    <div class="feature"><h3>Ritaglia (Crop)</h3><p>Overwrites or renames the file, with a confirmation dialog.</p></div>
-    <div class="feature"><h3>Ritaglia e avanza (Crop and advance)</h3><p>No confirmation is asked; moves to the next image, closing the crop window.</p></div>
-    <div class="feature"><h3>Ritaglia prossimo (Crop next)</h3><p>No confirmation is asked; moves to the next image keeping the same crop settings active. Also with <span class="kbd">Enter</span>, or from the Stream Deck key of the same name.</p></div>
-    <div class="feature"><h3>Trova foto (Find photo)</h3><p>Detects the photo inside a phone screenshot (app bars above and below) and fits the selection to it. With the <strong>Selezione auto</strong> (Auto select) checkbox it does so on every image.</p></div>
+    <div class="feature"><h3>Crop</h3><p>Overwrites or renames the file, with a confirmation dialog.</p></div>
+    <div class="feature"><h3>Crop and advance</h3><p>No confirmation is asked; moves to the next image, closing the crop window.</p></div>
+    <div class="feature"><h3>Crop next</h3><p>No confirmation is asked; moves to the next image keeping the same crop settings active. Also with <span class="kbd">Enter</span>, or from the Stream Deck key of the same name.</p></div>
+    <div class="feature"><h3>Find photo</h3><p>Detects the photo inside a phone screenshot (app bars above and below) and fits the selection to it. With the <strong>Auto select</strong> checkbox it does so on every image.</p></div>
 
 
      <div class="callout"><span class="label">Magnet</span> While cropping, moving a handle close to a guide line (rule-of-thirds grid, image edge, center) snaps it there automatically within a small tolerance distance, making precise, aligned crops easier without manual pixel-perfect positioning. It also snaps to edges covering only part of the image, searched along the stretch covered by the side being dragged. Can be turned off for free control of the crop. Holding <span class="kbd">Shift</span> while dragging inverts the active mode.</div>
+
+     <div class="callout"><span class="label">Crop and move</span> a preset key (<span class="kbd">1</span>–<span class="kbd">9</span>, <span class="kbd">0</span>) crops and moves the file in one go, and cropping continues on the next image; with <span class="kbd">Shift</span> it moves without cropping. <span class="kbd">Ctrl</span>+<span class="kbd">Z</span> goes back to the image and undoes everything in one step.</div>
 
      <div class="callout"><span class="label">While cropping</span> the <span class="kbd">→</span>/<span class="kbd">←</span> keys move to the next/previous image staying in crop mode, skipping videos, PDFs and damaged files; <span class="kbd">Del</span> twice trashes the file and moves to the next one, still in crop mode. The command bar spans two lines: double-click its title to fold it into a single line.</div>
 
@@ -774,7 +779,7 @@ associated destination; <span class="kbd">Ctrl</span>+number copies it, leaving 
       </div>
       <div class="feature">
       <h3>Three thumbnail views</h3>
-        <p>Griglia / Lista / Elenco (Grid / List / Details) cycles the display type in the central pane.</p>
+        <p>Grid / List / Details cycles the display type in the central pane.</p>
       </div>
       <div class="feature">
         <h3>Sorting and filtering</h3>
@@ -801,7 +806,7 @@ associated destination; <span class="kbd">Ctrl</span>+number copies it, leaving 
       </div>
       <div class="feature">
         <h3>Folder color</h3>
-        <p>Right-click a folder in the tree or the grid → "Colore" (Color)
+        <p>Right-click a folder in the tree or the grid → "Color"
         entry: the same 5 colors as the file ColorLabels, shown as squares
         side by side, applicable and removable per folder. The color shows
         up as a colored border and text in the icon grid, as colored text
@@ -813,14 +818,13 @@ associated destination; <span class="kbd">Ctrl</span>+number copies it, leaving 
         <p>The folder shown updates by itself when files are added, removed
         or modified from outside, without rebuilding the grid; stars, colors
         and tags changed in other windows show up immediately too. To force a
-        refresh: right-click → "Aggiorna" (Refresh).</p>
+        refresh: right-click → "Refresh".</p>
       </div>
       <div class="feature">
         <h3>Trash and videos</h3>
         <p><span class="kbd">Del</span> on the selected files works like in the
         viewer: a second <span class="kbd">Del</span> (or <span class="kbd">Enter</span>)
-        confirms. With several videos selected, right-click → "Riproduci in
-        sequenza" (Play in sequence) sends them to a single player, in click
+        confirms. With several videos selected, right-click → "Play in sequence" sends them to a single player, in click
         order.</p>
       </div>
       <div class="feature">
@@ -864,7 +868,7 @@ associated destination; <span class="kbd">Ctrl</span>+number copies it, leaving 
      <div class="callout"><span class="label">A-B compare</span> Two folders analyzed side by side.</div>
 
 
-    <img src="doppioni_ab.png" alt="Confronta A vs B tab of the duplicate finder, comparing two folders">
+    <img src="doppioni_ab.png" alt="Compare A vs B tab of the duplicate finder, comparing two folders">
 
     <h3 class="subhead" id="dup-riepilogo">Folder summary <span class="subtag">// duplicates reasoned per folder</span></h3>
     <p class="desc">A fourth tab that summarizes the duplicates found at the
@@ -897,7 +901,7 @@ associated destination; <span class="kbd">Ctrl</span>+number copies it, leaving 
     <div class="feature-grid">
       <div class="feature">
         <h3>Recursive scan</h3>
-        <p>Add one or more source folders and press "Scansiona" (Scan) —
+        <p>Add one or more source folders and press "Scan" —
         configurable search depth, unlimited by default.</p>
       </div>
       <div class="feature">
@@ -905,6 +909,14 @@ associated destination; <span class="kbd">Ctrl</span>+number copies it, leaving 
         <p>Opens an interactive map with every file that has GPS
         coordinates in its EXIF data, to revisit a trip by place instead of
         by date.</p>
+      </div>
+      <div class="feature">
+        <h3>Trash and undo</h3>
+        <p><span class="kbd">Del</span> twice (or <span class="kbd">Del</span>+<span class="kbd">Enter</span>) trashes the selected files, <span class="kbd">Ctrl</span>+<span class="kbd">Z</span> recovers them — as in Naviga and the viewer.</p>
+      </div>
+      <div class="feature">
+        <h3>Copy GPS position</h3>
+        <p>From the right-click menu (in Naviga and the viewer too): the coordinates go to the clipboard, ready to paste, and appear in a small window.</p>
       </div>
       <div class="feature">
         <h3>Sidebar filters</h3>
@@ -938,7 +950,7 @@ associated destination; <span class="kbd">Ctrl</span>+number copies it, leaving 
 
 
     <img src="storico.png" alt="History window with the list of recent, recoverable operations">
- <div class="callout"><span class="label">Transit trash</span> Deleted files aren't removed directly: they stay in a transit folder until emptying is confirmed. On exit, if the transit folder isn't empty, you are asked what to do: <strong>Svuota</strong> (Empty), <strong>Apri cartella</strong> (Open folder), <strong>Lascia lì</strong> (Leave it) or <strong>Annulla</strong> (Cancel), which stops the exit and keeps the program open.</div>
+ <div class="callout"><span class="label">Transit trash</span> Deleted files aren't removed directly: they stay in a transit folder until emptying is confirmed. On exit, if the transit folder isn't empty, you are asked what to do: <strong>Clear</strong>, <strong>Open folder</strong>, <strong>Leave them</strong> or <strong>Cancel</strong>, which stops the exit and keeps the program open.</div>
 
 
   </section>
@@ -964,7 +976,7 @@ associated destination; <span class="kbd">Ctrl</span>+number copies it, leaving 
     <img src="impostazioni_preset.png" alt="Preset tab in Settings, with the list of configured presets">
 
 
-    <h3 class="subhead" id="imp-dest">Destinazioni (Destinations) <span class="subtag">// folders per key</span></h3>
+    <h3 class="subhead" id="imp-dest">Destinations <span class="subtag">// folders per key</span></h3>
     <p class="desc">Here you assign a folder and a label to each of the ten
     keys (0-9) of the preset selected above. For each key: a name field, a
     path field (read-only until "percorso libero" / free path is chosen),
@@ -981,7 +993,7 @@ associated destination; <span class="kbd">Ctrl</span>+number copies it, leaving 
       assign it as a destination without opening the picker — the label
       fills itself in from the folder name if the field was empty. Requires
       the optional <code>tkinterdnd2</code> package; if it isn't installed,
-      the "Sfoglia" (Browse) button is still available.
+      the "Browse" button is still available.
     </div>
 
     <img src="percorsi_duplicati.png" alt="Path field highlighted in red when two keys point to the same folder">
@@ -998,7 +1010,7 @@ associated destination; <span class="kbd">Ctrl</span>+number copies it, leaving 
 
 
 
-    <h3 class="subhead" id="imp-view">Visualizza (Display) <span class="subtag">// which files to show</span></h3>
+    <h3 class="subhead" id="imp-view">Display <span class="subtag">// which files to show</span></h3>
     <p class="desc">ON/OFF switches to include or exclude images, videos,
     PDFs and extension-less files (detected via magic bytes) from browsing.
     At the bottom, a field to add custom extensions to include
@@ -1014,7 +1026,7 @@ associated destination; <span class="kbd">Ctrl</span>+number copies it, leaving 
     <strong>Tag</strong> column: create, rename or delete a tag from the
     library's registry — a tag can now exist even before being applied to a
     file, not only "discovered" by using it. On the right,
-    <strong>Gruppi Tag</strong> (Tag Groups): create, rename or delete a
+    <strong>Tag Groups</strong>: create, rename or delete a
     group, and a cloud to add or remove tags from the selected group's
     membership — purely organizational, used as a shortcut in Naviga's
     filter (one click adds every tag in the group to the filter). At the
@@ -1023,7 +1035,7 @@ associated destination; <span class="kbd">Ctrl</span>+number copies it, leaving 
 
     <img src="impostazioni_tag.png" alt="Tag tab in Settings, with the Tag and Gruppi Tag columns">
 
-    <h3 class="subhead" id="imp-keys">Tasti (Keys) <span class="subtag">// shortcut reference</span></h3>
+    <h3 class="subhead" id="imp-keys">Keys <span class="subtag">// shortcut reference</span></h3>
     <p class="desc">A scrollable, read-only list of every available keyboard
     shortcut, grouped by category — the same table at the bottom of this
     manual, but reachable inside the program without having to leave it.</p>
@@ -1032,7 +1044,7 @@ associated destination; <span class="kbd">Ctrl</span>+number copies it, leaving 
     <!-- TODO screenshot: needs retaking — this image (v1.43.4) shows both
          the long shortcut labels getting truncated and the scrollbar
          detached from the right edge, both fixed in the code since. -->
-    <img src="impostazioni_keys.png" alt="Tasti tab in Settings, with the list of keyboard shortcuts">
+    <img src="impostazioni_keys.png" alt="Keys tab in Settings, with the list of keyboard shortcuts">
 
 
 
@@ -1108,7 +1120,7 @@ associated destination; <span class="kbd">Ctrl</span>+number copies it, leaving 
       </div>
       <div class="feature">
         <h3>Drag &amp; drop folders</h3>
-        <p>Just like in the Destinazioni tab, you can drag a folder from an
+        <p>Just like in the Destinations tab, you can drag a folder from an
         external file manager straight onto a key to assign it as a
         destination — instant, without going through Settings.</p>
       </div>
@@ -1122,6 +1134,14 @@ associated destination; <span class="kbd">Ctrl</span>+number copies it, leaving 
         <p>After clicking a Deck key, focus goes back to the main window: the
         arrow keys move to the next image right away, without clicking the
         image first.</p>
+      </div>
+      <div class="feature">
+        <h3>Columns remembered and movable</h3>
+        <p>Each column reopens with its preset. Reorder them by dragging the dot at the top; picking a preset already open swaps the two columns. Right-click the name to rename the preset.</p>
+      </div>
+      <div class="feature">
+        <h3>Where it goes</h3>
+        <p>The bottom row shows the full path of the key under the mouse; a symbol marks keys that lead to the same folder.</p>
       </div>
     </div>
 
@@ -1221,8 +1241,7 @@ associated destination; <span class="kbd">Ctrl</span>+number copies it, leaving 
 
   <section id="confronta">
     <h2>Compare mode <span class="tag">// previous/next side by side</span></h2>
-    <p class="desc">"Confronta" button in the viewer, next to "Schermo
-    intero" (Fullscreen) (or key <span class="kbd">W</span>): places two
+    <p class="desc">"Compare" button in the viewer, next to "Full Screen" (or key <span class="kbd">W</span>): places two
     smaller previews next to the main canvas — the previous file on the
     left, the next one on the right — which follow navigation on their own,
     with no need to go back for a quick before/after.
@@ -1287,7 +1306,7 @@ associated destination; <span class="kbd">Ctrl</span>+number copies it, leaving 
   <section id="scorciatoie">
     <h2>Keyboard shortcuts <span class="tag">// quick reference</span></h2>
     <p class="desc">The same list, always up to date, is also available
-    inside the program in the <a href="#imp-keys">Impostazioni &gt; Tasti</a> (Settings &gt; Keys) tab.</p>
+    inside the program in the <a href="#imp-keys">Settings &gt; Keys</a> tab.</p>
 
     <table class="shortcuts">
       <tr><th colspan="2">Navigation</th></tr>
@@ -1334,7 +1353,9 @@ associated destination; <span class="kbd">Ctrl</span>+number copies it, leaving 
       <tr><td><span class="kbd">K</span></td><td>Crop</td></tr>
       <tr><td><span class="kbd">→</span> / <span class="kbd">←</span> while cropping</td><td>Next / previous image</td></tr>
       <tr><td><span class="kbd">Enter</span> while cropping</td><td>Crop next</td></tr>
-      <tr><td><span class="kbd">Ctrl</span>+<span class="kbd">Z</span></td><td>Undo last crop</td></tr>
+      <tr><td><span class="kbd">1</span>–<span class="kbd">9</span>, <span class="kbd">0</span> while cropping</td><td>Crop and move</td></tr>
+      <tr><td><span class="kbd">Shift</span>+<span class="kbd">1</span>–<span class="kbd">9</span> while cropping</td><td>Move without cropping</td></tr>
+      <tr><td><span class="kbd">Ctrl</span>+<span class="kbd">Z</span></td><td>Undo last crop, move or trash</td></tr>
 
       <tr><th colspan="2">Multi-page PDF</th></tr>
       <tr><td><span class="kbd">↑</span> / <span class="kbd">↓</span></td><td>Previous / next page</td></tr>
@@ -1358,7 +1379,7 @@ associated destination; <span class="kbd">Ctrl</span>+number copies it, leaving 
 </div>
 
 <footer>
-  Image Sorter v1.47.x — Manual including an installation section.
+  Image Sorter v1.48.x — Manual including an installation section.
   Creative Commons Attribution (CC BY) — Carlo Porrone, 2026.
 </footer>
 

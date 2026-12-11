@@ -1,8 +1,8 @@
-IMAGE SORTER v1.47
+IMAGE SORTER v1.48
 ==================
 A program to manage, view, and sort images, videos, and PDFs.
 
-Version         : 1.47
+Version         : 1.48
 Language        : Python 3.8+
 Interface       : tkinter + Pillow
 Platform        : Linux (tested on Linux Mint / Ubuntu)
@@ -42,11 +42,11 @@ LAUNCH
 
 PROGRAM FILES
 -------------
-  image_sorter.py    main program                   v1.47.0
-  disk_analyzer.py   disk usage analyzer            v1.47.0
-  timeline.py        timeline and GPS map           v1.47.0
-  exif_editor.py     EXIF metadata editor           v1.47.0
-  translations.py    IT/EN strings                  v1.47.0
+  image_sorter.py    main program                   v1.48.0
+  disk_analyzer.py   disk usage analyzer            v1.48.0
+  timeline.py        timeline and GPS map           v1.48.0
+  exif_editor.py     EXIF metadata editor           v1.48.0
+  translations.py    IT/EN strings                  v1.48.0
   installa.sh        installation script            v1.36.4
 
 MAIN SHORTCUTS
@@ -74,7 +74,7 @@ MAIN SHORTCUTS
   Ctrl+T             Open Tag window for current file
   Ctrl+H             Open/close operation History
   Ctrl+D             Physical deck: toggle idle/preset mode
-  Ctrl+Z             Undo last move/crop
+  Ctrl+Z             Undo last move/crop/trash
   Esc                Close open window / quit
   Q                  Quit
 
@@ -1043,3 +1043,57 @@ Translations (v1.47.0)
     added (Tags and Tag Groups, Alphabetical / Recently used /
     Frequency, Stream Deck managed by Image Sorter, Privacy > Edit...).
     The Naviga button in the main toolbar is now called "Browser"
+
+WHAT'S NEW v1.47 -> v1.48
+-------------------------
+Crop and Resize
+  - Preset key while cropping: crops and moves in one go, and cropping
+    continues on the next image. Shift+preset key moves without
+    cropping. One sound for a crop, a double one for crop and move
+  - Ctrl+Z while cropping: goes back to the cropped image and restores
+    it; crop and move is undone in a single step
+  - Deck SKIP, BACK and DEL keys and the mouse wheel work without
+    leaving crop mode; after a rotation the crop reopens on the rotated
+    image
+  - Resize: redesigned window, "Keep proportions" next to the sizes,
+    aspect ratio of the current and the new image. Preset keys and DEL
+    are suspended while it is open
+  - Crop and Resize: opening one closes the other, and neither stays
+    above other programs any more
+Deck
+  - The preset of each column is remembered between sessions; never two
+    identical columns (picking one already open swaps the columns)
+  - Columns can be dragged by their dot; right-click on the name =
+    rename the preset; bottom row with the path of the key under the
+    mouse; a symbol marks keys leading to the same folder
+  - Deck DEL key: double press instead of a confirmation window
+Browser and Timeline
+  - Preset keys and DEL act on the last window used: main, Browser or
+    Timeline
+  - Confirmation before moving a whole folder with a preset key
+  - A group of moved files is undone with a single Ctrl+Z; Ctrl+Z also
+    recovers trashed files
+  - Timeline: double DEL as in the rest of the program; Ctrl+DEL in the
+    Browser and Timeline too
+  - Conversions: the original goes to the transit trash
+  - Copy GPS position: coordinates also on the system clipboard, with a
+    small window to select them from
+  - GPS map: new background (the previous one was being blocked), plus
+    satellite view
+File safety
+  - Crop, rotation and resize keep the photo's date taken, GPS, color
+    profile and orientation
+  - Undo and moves never overwrite an existing file; ratings, colors
+    and tags follow the file
+  - Settings, History and ratings are saved safely: if a file turns out
+    damaged, a copy of it is kept
+  - Animated GIFs are no longer rotated (the animation was lost)
+  - Transit trash: past the size limit, the file trashed longest ago
+    goes first
+  - Converting from Timeline can no longer lose ratings
+Speed
+  - Browser and preset keys faster in large folders; unused code removed
+English
+  - Remaining Italian texts translated: notices, confirmation windows
+    and their titles, status messages, tooltips, Deck commands, Disk
+    analyzer, Timeline
