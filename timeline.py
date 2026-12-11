@@ -1,5 +1,5 @@
 # timeline.py — Timeline, mappa GPS, scansione ricorsiva
-VERSION = "1.47.8"
+VERSION = "1.47.9"
 # Visualizzazione profonda: scansione ricorsiva, timeline per data/luogo, mappa GPS
 # Dipendenze: reverse_geocode, folium (pip install reverse-geocode folium)
 
@@ -184,16 +184,6 @@ def get_gps(path):
 def get_date_exif(path):
     """Compatibilità — usa get_exif_data internamente."""
     return get_exif_data(path)[0]
-
-def get_location_name(lat, lon):
-    """Restituisce 'Città, Regione, Paese' offline."""
-    try:
-        import reverse_geocode
-        r = reverse_geocode.get((lat, lon))
-        parts = [r.get("city",""), r.get("state",""), r.get("country","")]
-        return ", ".join(p for p in parts if p)
-    except Exception:
-        return ""
 
 # ── Scansione file ────────────────────────────────────────────────────────────
 def scan_files(root_dirs, progress_cb=None, max_depth=None, private_folders=None, unlocked=None):
@@ -1368,9 +1358,6 @@ class DeepBrowser:
             try: _s.config(fg=HUD_CYAN if cur >= _idx else MUTED_COLOR)
             except Exception: pass
         repaint_colorlabel_dots(self._preview_color_dots, meta["colors"])
-
-    def _build_statusbar(self):
-        pass
 
     def _pick_folder(self):
         if self._browse_fn:
@@ -3812,9 +3799,6 @@ class DeepBrowser:
                 self._update_sel_bar()
             self._untrash_after = self.win.after(50, _ridisegna)
 
-    def _trash_item(self, item):
-        self._trash_items([item])
-
     def _tell_main(self, metodo, *args):
         """Avvisa la finestra principale che dei file della sua cartella
         sono stati spostati, cestinati o rinominati da qui (metodi
@@ -3857,10 +3841,6 @@ class DeepBrowser:
             self._mark_moved(item, dest_name)
         except Exception as ex:
             self.sorter._hud_alert("Errore spostamento", str(ex), parent=self.win) if self.sorter else None
-
-    def _move_selected(self, dest):
-        """Sposta tutti i file con cella selezionata (future: selezione multipla)."""
-        pass  # spostamento multiplo gestito da _move_selected_to
 
     def _remove_cell(self, item):
         """Rimuove fisicamente la cella dalla griglia."""

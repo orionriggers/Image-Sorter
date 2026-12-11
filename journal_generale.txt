@@ -2728,6 +2728,25 @@ INSEGNAMENTO: wm_overrideredirect sta sempre sopra a tutto anche senza
 titolo usare float_over(). Provato con muffin (il WM di Cinnamon) sotto
 xvfb: "muffin" al posto di metacity, con XDG_RUNTIME_DIR e HOME
 temporanei.
+v1.47.29-30 (image_sorter, timeline 1.47.9, metadata_store 1.3.3): debug
+e ottimizzazione generale
+- IMMAGINI: chi modifica una foto usa SEMPRE open_upright() + save_image()
+  (o rotate_image_file / convert_image_file). Image.open + .save() butta
+  via data di scatto, GPS e profilo colore, lavora di lato sulle foto del
+  telefono (Orientation EXIF) e rovina il file se si ferma a meta'.
+- ANNULLA: riportare indietro un file = restore_file(): non sovrascrive
+  un file nato nel frattempo e porta con se' rating e tag.
+  shutil.move/os.rename su un file esistente sovrascrivono in silenzio;
+  su una CARTELLA esistente shutil.move ci finisce dentro.
+- Dopo un annulla che cambia current_index serve _show_image(): a schermo
+  restava un'altra foto e il tasto preset spostava quella non vista.
+- Storico: le voci si tolgono per id, mai per posizione nell'elenco.
+- Cestino di transito: eta' = ctime (arrivo), non mtime (data foto).
+- Config/storico/voti illeggibili: copia "...rovinato-data" prima di
+  ripartire da zero; scritture atomiche (write_text_atomic).
+- VELOCITA': json con indent= usa il codificatore lento di Python (meta'
+  del tempo di ogni tasto preset); stelle e pallini di una cella di
+  Naviga sono UN Canvas, non undici widget.
 
 ===========================================================================
 COME RIPARTIRE IN UNA NUOVA SESSIONE

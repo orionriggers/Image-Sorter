@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Image Sorter
 # Python 3.8+ / tkinter / Linux
-VERSION = "1.47.29"
+VERSION = "1.47.30"
 #
 # Struttura classi:
 #   DuplicateFinder     — ricerca doppioni (3 tab: SHA256, rapida, A vs B)
@@ -494,17 +494,6 @@ def _transit_dir_files(config):
         return []
 
 
-def _transit_dir_size(config):
-    """Dimensione totale della cartella di transito in bytes."""
-    total = 0
-    for fp in _transit_dir_files(config):
-        try:
-            total += os.path.getsize(fp)
-        except OSError:
-            pass
-    return total
-
-
 def _transit_enforce_limit(config, keep=None):
     """Se la cartella di transito supera il limite configurato, invia al
     VERO cestino di sistema i file più vecchi finché si rientra nel
@@ -601,12 +590,6 @@ def _dnd_parse(data):
         if p.startswith("file://"): p = urllib.parse.unquote(p[7:])
         if p: result.append(p)
     return result
-
-def _dnd_parse_first(data):
-    """Restituisce solo il primo percorso (compatibilità)."""
-    result = _dnd_parse(data)
-    return result[0] if result else ""
-
 
 # ── Cartelle private ──────────────────────────────────────────────────────
 _PRIVATE_FILE = os.path.join(
@@ -1131,23 +1114,6 @@ def make_icon(name, size=18, fg=(0,200,255), bg=(10,15,26)):
     photo = ImageTk.PhotoImage(img)
     _icon_cache[key] = photo
     return photo
-
-
-def icon_btn(parent, icon_name, text="", cmd=None, bg=None, fg=None,
-             size=16, **kwargs):
-    """Crea un Button con icona Pillow + testo opzionale."""
-    _bg = bg or PANEL_COLOR
-    _fg = fg or (0, 200, 255)
-    ico  = make_icon(icon_name, size=size, fg=_fg, bg=tuple(
-        int(_bg.lstrip("#")[i:i+2], 16) for i in (0,2,4))
-        if isinstance(_bg, str) else _bg)
-    b = tk.Button(parent, image=ico, text=text,
-                  compound="left" if text else "none",
-                  bg=_bg, relief="flat", bd=0,
-                  activebackground=HIGHLIGHT,
-                  command=cmd, **kwargs)
-    b._icon_ref = ico   # impedisce garbage collection
-    return b
 
 
 def detect_media_type(filepath):
@@ -9203,16 +9169,6 @@ class FolderBrowser:
 
     # --- albero -------------------------------------------------------
 
-    def _has_images(self, path):
-        try:
-            for e in os.scandir(path):
-                if e.is_file(follow_symlinks=False):
-                    if os.path.splitext(e.name)[1].lower() in MEDIA_EXTENSIONS:
-                        return True
-        except OSError:
-            pass
-        return False
-
     def _has_subdirs(self, path):
         try:
             for e in os.scandir(path):
@@ -12708,14 +12664,6 @@ class FolderBrowser:
     # pannello anteprima ingrandita (checkbox "Anteprima" in Naviga e in
     # Timeline).
 
-    def _nav_or_unlock(self, dpath):
-        """Naviga in cartella, chiedendo conferma se privata."""
-        if _is_private(dpath, self.sorter._private_folders):
-            if not self.sorter._check_private_access(
-                    dpath, parent=self.win):
-                return
-        self._load_thumbnails(dpath)
-
     def _shift_select(self, filepath):
         """Seleziona tutti i file dal ultimo cliccato a filepath."""
         if getattr(self, "_delete_pending", False):
@@ -13138,39 +13086,6 @@ class FolderBrowser:
             self._sel_conv_btn.config(text=f"Converti ({len(conv)})")
             if conv: self._sel_conv_btn.pack(side="left",padx=2,pady=2,ipady=2)
             else:    self._sel_conv_btn.pack_forget()
-
-    def _sel_trash(self):
-        """Cestina tutti i file selezionati."""
-        files = sorted(self._selected_files)
-        n = len(files)
-        if not n:
-            return
-        if not self._hud_yesno("Cestina",
-                f"Spostare nel cestino {n} file selezionati?",
-                yes_label="Cestina", no_label="Annulla",
-                parent=self.win):
-            return
-        trashed, errors = 0, []
-        andati = []
-        for fp in files:
-            if os.path.isfile(fp):
-                dest = move_to_transit(fp, self.sorter.config)
-                if dest:
-                    append_history({"action": "trashed_transit", "files": [fp],
-                                    "dest": dest, "note": "browser: selezionati"})
-                    trashed += 1
-                    andati.append(fp)
-                else:
-                    errors.append(os.path.basename(fp))
-        self._sel_clear()
-        # La principale non deve restare su un file cestinato da qui
-        self.sorter._files_moved_elsewhere(andati, count=False)
-        if self._current_folder:
-            self._load_thumbnails(self._current_folder)
-        msg = f"{trashed} file cestinati"
-        if errors:
-            msg += f" ({len(errors)} errori)"
-        self._status_msg(msg, SUCCESS if not errors else WARNING)
 
     def _clipboard_set(self, files, mode):
         """Imposta la clipboard REALE del sistema operativo (non piu'
@@ -14127,38 +14042,6 @@ class FolderBrowser:
     def _sel_move(self, dest_dir):
         """Sposta i file selezionati nella cartella dest_dir."""
         self._move_files_to(list(self._selected_files), dest_dir)
-
-    def _sel_copy_ask(self):
-        """Chiede la destinazione e copia i file selezionati."""
-        dest = browse_folder_hud(self.win,
-            title="Scegli cartella di destinazione",
-            initial_dir=self.sorter.config.get("last_browse_dir"),
-            config=self.sorter.config)
-        if not dest:
-            return
-        self.sorter.config["last_browse_dir"] = dest
-        save_config(self.sorter.config)
-        copied, errors = 0, []
-        for fpath in list(self._selected_files):
-            if not os.path.isfile(fpath):
-                continue
-            dest_path = os.path.join(dest, os.path.basename(fpath))
-            if os.path.exists(dest_path):
-                base, ext = os.path.splitext(os.path.basename(fpath))
-                i = 1
-                while os.path.exists(dest_path):
-                    dest_path = os.path.join(dest, f"{base}_{i}{ext}")
-                    i += 1
-            try:
-                shutil.copy2(fpath, dest_path)
-                copied += 1
-            except Exception as ex:
-                errors.append(str(ex))
-        self._sel_clear()
-        msg = f"{copied} file copiati in {os.path.basename(dest)}"
-        if errors:
-            msg += f" ({len(errors)} errori)"
-        self._status_msg(msg, SUCCESS if not errors else WARNING)
 
     def _sel_rename_batch(self):
         """Rinomina in serie i file selezionati."""
@@ -15572,27 +15455,6 @@ class FolderBrowser:
         win.geometry(f"+{px}+{py}")
         win.deiconify()
         # win.grab_set()  # rimosso: bloccava altri programmi
-
-    def _trash_thumb(self, filepath):
-        """Sposta il file nel cestino dall'anteprima del browser."""
-        fname = os.path.basename(filepath)
-        if not self._hud_yesno("Cestina",
-                 f"Spostare nel cestino?\n{fname}",
-                 yes_label="Cestina", no_label="Annulla",
-                 parent=self.win):
-            return
-        dest = move_to_transit(filepath, self.sorter.config)
-        if dest:
-            append_history({"action": "trashed_transit", "files": [filepath],
-                            "dest": dest, "note": "browser: anteprima"})
-            self.sorter._files_moved_elsewhere([filepath], count=False)
-            self._status_msg(tk_safe(f"Cestinato: {fname}"), SUCCESS)
-            if self._current_folder:
-                self._load_thumbnails(self._current_folder)
-        else:
-            self._hud_alert("Errore",
-                f"Impossibile spostare nel cestino:\n{fname}",
-                parent=self.win)
 
     def _rename_file_popup(self, filepath):
         """Popup per rinominare un file dall'anteprima del browser."""
@@ -22102,165 +21964,6 @@ class SettingsDialog:
             threading.Thread(target=sorter._init_stream_deck, daemon=True).start()
         self._build_deck_tab()
 
-    def _edit_idle_key(self, page_idx, key_idx):
-        """Apre il popup di configurazione per un tasto idle."""
-        pages  = self.config.setdefault("deck_idle_pages", [])
-        while len(pages) <= page_idx:
-            pages.append([])
-        page = pages[page_idx]
-        while len(page) <= key_idx:
-            page.append(None)
-
-        slot = page[key_idx] or {}
-
-        win = tk.Toplevel(self.win)
-        win.withdraw()
-        win.title(f"Tasto {key_idx+1} — Pagina {page_idx+1}")
-        win.configure(bg=BG_COLOR)
-        win.resizable(False, False)
-        win.transient(self.win)
-        hud_apply(win)
-
-        frm = tk.Frame(win, bg=BG_COLOR)
-        frm.pack(padx=16, pady=12, fill="x")
-        frm.columnconfigure(1, weight=1)
-
-        # Etichetta
-        tk.Label(frm, text="Etichetta:", font=("TkFixedFont", 8),
-                 bg=BG_COLOR, fg=MUTED_COLOR).grid(row=0, column=0, sticky="w", pady=4)
-        label_var = tk.StringVar(value=slot.get("label", ""))
-        tk.Entry(frm, textvariable=label_var, font=("TkFixedFont", 9),
-                 bg=ACCENT_COLOR, fg=TEXT_COLOR, insertbackground=TEXT_COLOR,
-                 relief="flat", bd=3).grid(row=0, column=1, sticky="ew", ipady=3)
-
-        # Azione
-        tk.Label(frm, text="Azione:", font=("TkFixedFont", 8),
-                 bg=BG_COLOR, fg=MUTED_COLOR).grid(row=1, column=0, sticky="w", pady=4)
-        action_var = tk.StringVar(value=slot.get("action", "folder"))
-        action_frame = tk.Frame(frm, bg=BG_COLOR)
-        action_frame.grid(row=1, column=1, sticky="ew")
-        action_menu = ttk.Combobox(action_frame, textvariable=action_var,
-                                   values=[k for k,v in IDLE_ACTION_TYPES],
-                                   state="readonly", width=16)
-        action_menu.pack(side="left")
-        # Mostra nome descrittivo
-        desc_lbl = tk.Label(action_frame, text="",
-                            font=("TkFixedFont", 7), bg=BG_COLOR, fg=MUTED_COLOR)
-        desc_lbl.pack(side="left", padx=6)
-        def _upd_desc(*_):
-            desc_lbl.config(text=IDLE_ACTION_LABELS.get(action_var.get(), ""))
-        action_var.trace_add("write", _upd_desc)
-        _upd_desc()
-
-        # Parametro
-        tk.Label(frm, text="Parametro:", font=("TkFixedFont", 8),
-                 bg=BG_COLOR, fg=MUTED_COLOR).grid(row=2, column=0, sticky="w", pady=4)
-        param_var = tk.StringVar(value=slot.get("param", ""))
-        param_fr = tk.Frame(frm, bg=BG_COLOR)
-        param_fr.grid(row=2, column=1, sticky="ew")
-        param_fr.columnconfigure(0, weight=1)
-        tk.Entry(param_fr, textvariable=param_var, font=("TkFixedFont", 9),
-                 bg=ACCENT_COLOR, fg=TEXT_COLOR, insertbackground=TEXT_COLOR,
-                 relief="flat", bd=3).grid(row=0, column=0, sticky="ew", ipady=3)
-        def _browse_param():
-            a = action_var.get()
-            if a in ("folder", "sorter"):
-                d = browse_folder_hud(win, title="Scegli cartella",
-                    initial_dir=param_var.get() or os.path.expanduser("~"),
-                    config=self.config)
-                if d: param_var.set(d)
-            elif a in ("app",):
-                f = browse_file_hud(win, title="Scegli programma",
-                    filetypes=[("Eseguibili","*"), ("Tutti i file","*")])
-                if f: param_var.set(f)
-        tk.Button(param_fr, text="...",
-                  font=("TkFixedFont", 8), bg=PANEL_COLOR, fg=TEXT_COLOR,
-                  relief="flat", padx=6,
-                  command=_browse_param).grid(row=0, column=1, padx=(4,0), ipady=3)
-
-        # Immagine sfondo tasto
-        tk.Label(frm, text="Immagine tasto:", font=("TkFixedFont", 8),
-                 bg=BG_COLOR, fg=MUTED_COLOR).grid(row=3, column=0, sticky="w", pady=4)
-        img_var = tk.StringVar(value=slot.get("image", "") or "")
-        img_fr = tk.Frame(frm, bg=BG_COLOR)
-        img_fr.grid(row=3, column=1, sticky="ew")
-        img_fr.columnconfigure(0, weight=1)
-        tk.Entry(img_fr, textvariable=img_var, font=("TkFixedFont", 8),
-                 bg=ACCENT_COLOR, fg=TEXT_COLOR, insertbackground=TEXT_COLOR,
-                 relief="flat", bd=3).grid(row=0, column=0, sticky="ew", ipady=2)
-        def _browse_img():
-            f = browse_icon_hud(win, title="Scegli immagine tasto",
-                               initial_dir=(os.path.dirname(img_var.get())
-                                            if img_var.get()
-                                            else _deck_icons_dir()))
-            if f: img_var.set(f)
-        tk.Button(img_fr, text="...", font=("TkFixedFont", 8),
-                  bg=PANEL_COLOR, fg=TEXT_COLOR, relief="flat", padx=6,
-                  command=_browse_img).grid(row=0, column=1, padx=(4,0), ipady=2)
-        tk.Button(img_fr, text="x", font=("TkFixedFont", 8),
-                  bg=PANEL_COLOR, fg=MUTED_COLOR, relief="flat",
-                  command=lambda: img_var.set("")
-                  ).grid(row=0, column=2, padx=(2,0), ipady=2)
-
-        # Colore sfondo
-        tk.Label(frm, text="Colore (R,G,B):", font=("TkFixedFont", 8),
-                 bg=BG_COLOR, fg=MUTED_COLOR).grid(row=4, column=0, sticky="w", pady=4)
-        color_val = slot.get("color", [15,20,40])
-        color_var = tk.StringVar(value=",".join(str(x) for x in color_val))
-        tk.Entry(frm, textvariable=color_var, font=("TkFixedFont", 9),
-                 bg=ACCENT_COLOR, fg=TEXT_COLOR, insertbackground=TEXT_COLOR,
-                 relief="flat", bd=3, width=14).grid(row=4, column=1, sticky="w", ipady=3)
-
-        msg = tk.Label(win, text="", font=("TkFixedFont", 8), bg=BG_COLOR, fg=HIGHLIGHT)
-        msg.pack(padx=16)
-
-        def _save():
-            try:
-                raw_color = [max(0,min(255,int(x.strip())))
-                             for x in color_var.get().split(",")]
-                if len(raw_color) != 3:
-                    raise ValueError
-            except ValueError:
-                raw_color = [15,20,40]
-            page[key_idx] = {
-                "label":  label_var.get().strip(),
-                "action": action_var.get(),
-                "param":  param_var.get().strip(),
-                "color":  raw_color,
-                "image":  img_var.get().strip() or None,
-            }
-            save_config(self.config)
-            win.destroy()
-            self._build_deck_tab()   # aggiorna la griglia
-
-        def _clear():
-            page[key_idx] = None
-            save_config(self.config)
-            win.destroy()
-            self._build_deck_tab()
-
-        bf = tk.Frame(win, bg=BG_COLOR)
-        bf.pack(padx=16, pady=(4,14))
-        tk.Button(bf, text="Salva", font=("TkFixedFont", 9, "bold"),
-                  bg=SUCCESS, fg="white", relief="flat", padx=12,
-                  command=_save).pack(side="left", padx=(0,8), ipady=4)
-        tk.Button(bf, text="Svuota tasto", font=("TkFixedFont", 9),
-                  bg=WARNING, fg="white", relief="flat", padx=8,
-                  command=_clear).pack(side="left", padx=(0,8), ipady=4)
-        tk.Button(bf, text="Annulla", font=("TkFixedFont", 9),
-                  bg=ACCENT_COLOR, fg=TEXT_COLOR, relief="flat", padx=8,
-                  command=win.destroy).pack(side="left", ipady=4)
-        win.bind("<Return>", lambda e: _save())
-        win.bind("<Escape>", lambda e: win.destroy())
-
-        win.update_idletasks()
-        pw, ph = win.winfo_reqwidth(), win.winfo_reqheight()
-        px = self.win.winfo_rootx() + (self.win.winfo_width()  - pw) // 2
-        py = self.win.winfo_rooty() + (self.win.winfo_height() - ph) // 2
-        win.geometry(f"+{max(0,px)}+{max(0,py)}")
-        win.deiconify()
-        win.grab_set()
-
     def _build_keys_tab(self):
         """Tab scorciatoie da tastiera."""
         lang = self.config.get("language", "it")
@@ -28582,69 +28285,6 @@ class ImageSorter:
         self._action_bar = bar
         self._show_rename_inline(bar, filepath)
 
-    def _show_action_bar(self, filepath):
-        """Mostra barra azioni centrata (popup)."""
-        self._close_action_bar()
-        fname = os.path.basename(filepath)
-        short = fname if len(fname) <= 40 else fname[:38] + ".."
-
-        bar = tk.Toplevel(self.root)
-        bar.withdraw()
-        bar.wm_overrideredirect(True)
-        bar.attributes("-topmost", True)
-        bar.configure(bg=HUD_CYAN)
-        bar.update_idletasks()
-        w = 480
-        rx = self.root.winfo_x() + (self.root.winfo_width()  - w) // 2
-        ry = self.root.winfo_y() + (self.root.winfo_height() - 44) // 2
-        bar.geometry(f"{w}x44+{rx}+{ry}")
-        bar.deiconify()
-        self._action_bar = bar
-
-        inner = tk.Frame(bar, bg=PANEL_COLOR, padx=6, pady=4)
-        inner.pack(fill="both", expand=True, padx=1, pady=1)
-
-        tk.Label(inner, text=short, font=("TkFixedFont", 8),
-                 bg=PANEL_COLOR, fg=MUTED_COLOR).pack(side="left", padx=(4,8))
-
-        tk.Button(inner, text="Rinomina",
-                  font=("TkFixedFont", 8), bg=WARNING, fg="white",
-                  relief="flat", padx=8,
-                  activebackground=HIGHLIGHT, activeforeground="white",
-                  command=lambda: self._show_rename_inline(bar, filepath)
-                  ).pack(side="left", padx=4, ipady=2)
-
-        tk.Button(inner, text="Copia percorso",
-                  font=("TkFixedFont", 8), bg=ACCENT_COLOR, fg=TEXT_COLOR,
-                  relief="flat", padx=8,
-                  activebackground=HIGHLIGHT, activeforeground="white",
-                  command=lambda: (self._copy_to_clipboard(filepath),
-                                   self._close_action_bar())
-                  ).pack(side="left", padx=4, ipady=2)
-
-        tk.Button(inner, text="✕",
-                  font=("TkFixedFont", 9), bg=PANEL_COLOR, fg=MUTED_COLOR,
-                  relief="flat",
-                  command=self._close_action_bar
-                  ).pack(side="right", padx=4, ipady=2)
-
-        bar.bind("<Escape>", lambda e: self._close_action_bar())
-
-        def _click_outside(e):
-            if not bar.winfo_exists(): return
-            bx, by = bar.winfo_rootx(), bar.winfo_rooty()
-            bw, bh = bar.winfo_width(), bar.winfo_height()
-            if not (bx <= e.x_root <= bx+bw and by <= e.y_root <= by+bh):
-                self._close_action_bar()
-        self.canvas.bind("<ButtonPress>", _click_outside, add=True)
-        def _cleanup(e=None):
-            try:
-                if self.canvas.winfo_exists():
-                    self.canvas.unbind("<ButtonPress>")
-            except Exception:
-                pass
-        bar.bind("<Destroy>", _cleanup)
-
     def _show_rename_inline(self, bar, filepath):
         """Campo rinomina nel popup centrato."""
         for w in bar.winfo_children():
@@ -28881,13 +28521,6 @@ class ImageSorter:
         self.root.bind_all("<Control-Delete>", _hk(self._delete_previous))
         self.root.bind_all("<q>", self._hk_guard(self._quit))
         self.root.bind_all("<Q>", self._hk_guard(self._quit))
-
-    def _rename_file(self, filepath, callback=None):
-        """Usato dal browser: apre la barra rinomina nella finestra principale."""
-        self._show_action_bar(filepath)
-        # Sostituisci il callback di _refresh_after_rename con quello del browser
-        if callback and callback is not self._refresh_after_rename:
-            self._rename_browser_callback = callback
 
     def _refresh_after_rename(self, old_path, new_path):
         """Aggiorna la lista immagini dopo una rinomina.
@@ -29736,24 +29369,6 @@ class ImageSorter:
         except ValueError:
             pass
         self.root.destroy()
-
-    @staticmethod
-    def _get_focused_instance():
-        """Restituisce l'istanza con la finestra attiva/in primo piano."""
-        active = [i for i in ImageSorter._all_instances
-                  if i.root.winfo_exists()]
-        if not active:
-            return None
-        # Cerca quella con focus reale
-        for inst in reversed(active):
-            try:
-                fw = inst.root.focus_displayof()
-                if fw is not None:
-                    return inst
-            except Exception:
-                pass
-        # Fallback: ultima registrata (più recente)
-        return active[-1]
 
     def _count_other_sorter_instances(self):
         """Conta quante altre istanze di image_sorter.py sono in esecuzione."""
@@ -31439,16 +31054,6 @@ class ImageSorter:
         if moved > 0:
             self.root.after(50, self._show_image)
 
-    def _check_preset_duplicates(self, preset_name, new_path, new_key):
-        """Controlla se new_path è già usato in un altro tasto del preset.
-        Ritorna lista di tasti che hanno già lo stesso percorso (escluso new_key).
-        """
-        if not new_path: return []
-        preset = self.config["presets"].get(preset_name, {})
-        return [k for k, slot in preset.items()
-                if k != new_key
-                and slot.get("path","").strip() == new_path.strip()]
-
     def _check_preset_duplicates_global(self, new_path, exclude_preset=None, exclude_key=None):
         """Controlla se new_path è già usato in un altro tasto, in QUALSIASI
         preset — anche quelli non assegnati a nessuna colonna visibile del
@@ -31691,14 +31296,6 @@ class ImageSorter:
             self.keypad_popup.refresh_labels()
         self._show_toast(f"Tasto {key} svuotato", duration=2000)
         return True
-
-    def _change_preset(self):
-        """Compatibilità: apre impostazioni sulla tab preset."""
-        self._open_settings(tab="preset")
-
-    def _open_folder_config(self):
-        """Compatibilità: apre impostazioni sulla tab destinazioni."""
-        self._open_settings(tab="dest")
 
     def _open_history(self):
         """Apre lo Storico come finestra indipendente, o la chiude se e'
